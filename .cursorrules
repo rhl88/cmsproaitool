@@ -18,8 +18,12 @@
 
 ## 全局框架保护（最高优先级）
 
-- 禁止修改 `vendor/`、`config/` 全局配置、`routes/` 系统路由、`app/Http/Middleware/` 系统中间件、`app/Console|Exceptions|Providers`（非应用级）等全局框架代码。
-- 一切扩展通过 `app/Apps/{AppName}/` 应用模块实现；确需改框架必须先说明（文件位置/原因/影响/替代方案）并征得确认。
+**白名单制：开发/调整应用时仅允许改动 `app/Apps/{AppName}/`（含 `doc/`、`Tests/`）；白名单之外的一切路径均为保护区，默认禁止修改。**
+
+- 保护区包括但不限于：`vendor/`、`composer.json`、`composer.lock`、`package.json`、`config/`、`.env` 系列文件、`routes/`、`app/Http/Middleware/`、`app/Console|Exceptions|Providers|Http/Controllers|Models`（非应用级）、`database/`、`public/`、`resources/`、`bootstrap/` 等一切未列入白名单的路径。
+- 编辑前自检：目标路径位于 `app/Apps/{AppName}/` 内才可执行；否则立即停止，说明（文件位置/原因/影响范围/替代方案）并征得用户明确确认。
+- 需要新增路由、中间件、事件等能力时，先查 `rules/CmsPro-v5-应用开发文档.md` 的应用级实现方式（manifest、路由注册、钩子），禁止直接修改框架文件。
+- 完工校验：`git status` 确认白名单之外零改动；发现误改立即回滚并告知用户。
 - 禁止 `php artisan serve` / `php -S` 自建服务；禁止停用/重启现有 Web 服务；禁止「域名 + 端口」访问。
 
 ## 必读规范（按任务加载，位于本包 `rules/` 目录）

@@ -790,7 +790,7 @@ public function create(array $data): array
 
 #### 测试要求
 
-每个写接口必须覆盖以下验证用例（参考 `CmsproAiproxy/Tests/Feature/ChannelValidationTest.php`）：
+每个写接口必须覆盖以下验证用例（参考 `CmsproDemo/Tests/Feature/DemoRefundTest.php`）：
 
 1. **用户报错场景回放**：用触发过问题的原始 payload 验证修复
 2. **逐个必填字段置空**：断言返回 40001 + 对应提示文案、无记录落库
@@ -2808,7 +2808,7 @@ $result = $manager->getAppConfig('blog');
 
 `manifest.json` 的 `config_groups` 仅声明配置项元数据（写入 `config_items` 表），系统不会自动为应用生成可视化的设置界面。当应用需要后台可视化配置入口时，需按本节规范自行开发「后台设置页面」。
 
-> **参考实现**：`app/Apps/CmsproForum/Views/Admin/settings/index.blade.php` + `Controllers/Admin/SettingController.php`
+> **参考实现**：`app/Apps/CmsproDemo/Views/Admin/settings/index.blade.php` + `Controllers/Admin/SettingController.php`
 
 ### 12A.1 适用场景
 
@@ -4426,7 +4426,7 @@ if (Auth::guard('web')->attempt($credentials, $remember)) {
 
 **前后台共享 Session 行为**：CmsPro 前后台通过不同 Guard（`web` vs `admin`）区分身份，Remember Cookie 按 Guard 区分（`remember_web_*` / `remember_admin_*`）互不干扰。登出时调用 `Auth::guard()->logout()` 默认清除当前 Guard 的 Remember Token + Cookie，不影响另一端的登录状态。
 
-**应用自定义前端登录**：应用自带登录页（如 CmsproDemo、CmsproForum）复用系统 `users` 表与 `web` Guard，可直接使用 `Auth::guard('web')->attempt($credentials, $request->filled('remember'))` 传入勾选值，无需额外处理。
+**应用自定义前端登录**：应用自带登录页（如 CmsproDemo）复用系统 `users` 表与 `web` Guard，可直接使用 `Auth::guard('web')->attempt($credentials, $request->filled('remember'))` 传入勾选值，无需额外处理。
 
 #### AJAX 错误处理：显示服务端返回的错误信息
 
@@ -5799,7 +5799,7 @@ ServiceProvider 会将配置中的域名拆分后逐个注册 `Route::domain()`�
 
 ### 22.10 三种访问模式（frontend / path / domain）相互兼容
 
-> 除 22.1-22.9 介绍的 `path`（路径前缀）与 `domain`（子域名）两种模式外，CmsPro 还支持 **`frontend`（前端/根路径）模式**。三种模式可在后台设置页切换，且相互兼容。参考实现：`CmsproBlog`、`NiurenDistributor` 应用。
+> 除 22.1-22.9 介绍的 `path`（路径前缀）与 `domain`（子域名）两种模式外，CmsPro 还支持 **`frontend`（前端/根路径）模式**。三种模式可在后台设置页切换，且相互兼容。参考实现：`CmsproDemo` 应用。
 
 #### 22.10.1 三种模式对比
 
