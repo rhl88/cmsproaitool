@@ -125,3 +125,14 @@
 | F57 | 应用存在 `.git` 时根目录有 README.md，含官方地址 `https://www.cmspro.cn/apps/{应用ID}`、manifest 元信息、目录结构、doc/ 文档引用 | \[强制] | 存在 `.git` 时核对 README.md（CMSPRO 规则第3章） | <br /> | <br />                             |
 | F58 | 后台设置表单中的密钥/口令/Key/密码字段，保存后通过 `value` 直接明文回显；禁止使用 `placeholder="已配置（留空保持不变）"` 占位隐藏已存值              | \[强制] | \[人工] 读 Blade 视图核对（开发文档·12A.5 关键实现要点） | <br /> | <br />                             |
 
+## 1.11 常见问题回归防护
+
+> 依据：`rules/CMSPRO-v5-应用开发常见问题.md`（下称"常见问题"）。本节条目源自**已实际发生并修复**的线上问题，验收时须逐条确认该应用未重现；章节 ↔ 条目完整对照见 `references/known-issues-map.md`。
+
+| #   | 检查项                                                                                                                          | 级别    | 检查方法                                                                                                                                       |
+| --- | ---------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| F59 | 应用代码结构有变更（文件删除/重命名/目录调整）时，`Install.php` 的 `upgrade($fromVersion, $toVersion)` 维护「废弃文件清单」并逐项 `is_file()` + `@unlink()` 清理；`storage/`、`public/uploads/` 等运行时数据禁止列入清单 | \[强制] | 读 Install.php `upgrade()` 方法核对（常见问题第14章：升级走 `extractTo()` 解压覆盖，**只覆盖不删除**，残留旧文件一旦被 autoload 命中会引发难以排查的异常）                                    |
+| F60 | manifest 的 `menus` / `user_menus` / `home_menus` 每一项（含 `children` 子项）均声明 `title`；禁止声明 `type: "divider"` 等无 title 的菜单项；菜单视觉分隔改由前端 CSS / 模板实现 | \[严重] | 递归解析 manifest.json 三处菜单声明，校验含 children 的全部项 title 完整（常见问题第15章：框架 `createMenuRecord()` 无条件读 `$data['title']`，缺项即安装崩溃报 50008 `Undefined array key "title"`） |
+| F61 | 前端以 `fetch` 调用的应用 API，其路由组已挂载「强制 JSON 响应」中间件（`$request->headers->set('Accept', 'application/json')`），保证 `expectsJson()` 恒为真；`validate()` 校验失败返回 **422 JSON**，禁止 302 重定向 | \[严重] | Grep 应用 `Http/Middleware/` 目录 + 读 ServiceProvider `registerRoutes()` 各 API 分组中间件数组；对校验失败载荷实测响应码非 3xx（常见问题第1章）                                |
+| F62 | 回归测试覆盖「已登录 + 空/非法载荷 + 普通 `post()`（不带 JSON Accept 头）」形态，断言非 3xx 且响应体可 `json_decode`；不得仅用 `postJson()`（自带 `Accept: application/json`，永远走 JSON 分支，暴露不了 302） | \[强制] | 读 `app/Apps/{AppName}/Tests/` 用例，核对是否含普通 `post()`/`get()` 的校验失败回归用例（常见问题第1章·测试盲区；与 F52 交叉核对）                                              |
+

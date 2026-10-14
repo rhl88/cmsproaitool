@@ -58,6 +58,34 @@ php artisan test app/Apps/CmsproDemo/Tests   # 只跑指定应用的应用级测
 
 > **重要**：`php artisan test` 全量回归（`tests/` 下的 Unit / Feature）**仅用于系统框架回归**。应用调整验证时，**必须**在应用自身 `Tests` 目录单独执行，例如 `php artisan test app/Apps/CmsproDemo/Tests`，不作为全量回归的附属一并带过。
 
+### ⚠️ 危险操作警示：清库类测试（必读，血泪教训）
+
+`RefreshDatabase` / `DatabaseMigrations` 会在测试启动时执行 `migrate:fresh`——**先 `DROP` 掉当前连接数据库的全部表，再重跑迁移**。它是否安全，**完全取决于「当前连的是哪个库」**，而不是「用没用 Trait」。
+
+本项目靠 `code/phpunit.xml` 把测试钉死在内存库，这是**唯一的清库护栏**：
+
+```xml
+<env name="DB_CONNECTION" value="sqlite"/>
+<env name="DB_DATABASE" value=":memory:"/>
+<env name="DB_URL" value=""/>
+```
+
+一旦用 `--no-configuration`（或 `-c 其它配置`、直调 `vendor/bin/phpunit` 指定错误 bootstrap 等）绕过 `phpunit.xml`，上述 `<env>` 全部失效，DB 连接回退到 `.env` 里的**真实业务库（MySQL）**，`migrate:fresh` 就会 **`DROP` 掉生产库所有表，不可逆**。
+
+**铁律：**
+
+1. **只用 `php artisan test` 运行测试**——它必然加载 `phpunit.xml`，自动锁定 `sqlite :memory:`。**严禁 `phpunit --no-configuration`**，严禁任何绕过 `phpunit.xml` 的运行方式。
+2. 运行任何带 `RefreshDatabase` / `DatabaseMigrations` 的测试前，**必须先只读确认当前连接是内存库或专用测试库**，值为 `:memory:` 或 `*_test` 才可运行：
+   ```php
+   // 跑清库测试前先自检，确认后再运行
+   dump(config('database.default'));                                              // 期望 sqlite
+   dump(config('database.connections.' . config('database.default') . '.database')); // 期望 :memory:
+   ```
+3. `.env` 指向真实库时，**绝不裸跑清库类测试**；`migrate:fresh`、`db:wipe`、`migrate:reset` 等破坏性命令同理，执行前一律先核对目标库名。
+4. 制度兜底：为生产/开发库账号回收 `DROP` 权限；重要库常备备份 + 开启 binlog（ROW 格式），以便事故后按时间点重放恢复。
+
+> 事故复盘见 `rules/CMSPRO-v5-应用开发常见问题.md` 第 17 条。
+
 ## 三、测试目录结构规范
 
 ### 应用级测试（推荐）
@@ -405,7 +433,9 @@ $response = $this->get('/sso/auth/wechat/callback?code=xxx&state=yyy');
 
 - ❌ 禁止用 `curl.exe` + cookie 文件做接口测试
 - ❌ 禁止用「域名 + 端口」访问测试
-- ❌ 禁止测试污染真实数据库（必须用 `RefreshDatabase` 或内存库）
+- ❌ 禁止用 `phpunit --no-configuration` 或任何绕过 `phpunit.xml` 的方式运行测试——会使清库类 Trait 作用到 `.env` 真实库，`migrate:fresh` 清空全库（见「二、⚠️ 危险操作警示」）
+- ❌ 禁止在未确认当前连接为 `sqlite :memory:` / 专用测试库前，运行 `RefreshDatabase` / `DatabaseMigrations` / `migrate:fresh` / `db:wipe` / `migrate:reset`
+- ❌ 禁止想当然认为「用了 `RefreshDatabase` 就安全」——它只在 `phpunit.xml` 生效（连内存库）时才安全，连到真实库等于亲手 `DROP` 生产库
 - ❌ 禁止在测试中硬编码真实密钥/密码
 
 ## 八、完整示例：SSO 登录测试

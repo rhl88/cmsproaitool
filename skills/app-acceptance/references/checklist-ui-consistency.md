@@ -10,12 +10,14 @@
 
 | # | 检查项 | 级别 | 检查方法 |
 |---|--------|------|----------|
-| U1 | 列表页/表单页为完整 HTML：`<!DOCTYPE html>`、`<html>`、`<head>`（charset/viewport/title/公共CSS）、`<body>`；禁止输出裸露模板片段 | [强制] | 逐个读视图文件核对（视图规范2.1/2.2） |
+| U1 | 列表页与**模式A 独立表单页**为完整 HTML：`<!DOCTYPE html>`、`<html>`、`<head>`（charset/viewport/title/公共CSS）、`<body>`。模式B 的 `form.blade.php` 是 `@include` 片段（隐藏容器，转 U49 检查），**不适用本条** | [强制] | 逐个读视图文件核对；先按 U50 判定该应用采用的表单模式再判本条（视图规范2.1/2.2） |
 | U2 | 后台/用户端视图禁止 `@extends('layouts.admin')` / `@extends('layouts.user')`（iframe 独立入口会导致布局嵌套），须为独立完整 HTML | [严重] | Grep 视图目录：`@extends\(` 应无 layouts.admin/layouts.user 命中（开发文档19.6·第二十章第17条） |
 | U3 | 列表页包含 `pear-container` 容器 + 两类卡片：搜索条件卡、表格卡（`layui-card` + `layui-card-body`） | [强制] | 读列表页核对（视图规范2.1·UI 规范4.4） |
-| U4 | 视图文件扩展名 `.blade.php`，目录结构 `Admin|User|Home/功能模块/视图文件.blade.php`；`index/form/detail/_片段` 命名规范，功能子目录全小写 | [强制] | LS Views 目录核对（视图规范1.2） |
+| U4 | 视图文件扩展名 `.blade.php`，目录结构 `Admin/User/Home` 端目录 + 功能模块子目录 + 视图文件；端目录 PascalCase，**功能子目录小写复数、多词用连字符**（`posts/`、`open-types/`），视图文件用固定语义名 `index/form/detail/_片段`（不带模块名前缀）；同一端目录下禁止混用命名风格（与 C31 交叉核对） | [强制] | LS Views 目录核对（视图规范1.3/1.4·开发文档第六章；存量应用不强制迁移，但禁止同层混用） |
 
 ## 2.2 表单页（iframe 弹窗）布局
+
+> ⚠️ **本节 U5–U8 仅适用「模式A 独立表单页」**（完整 HTML 页面，经 `layer.open({type:2, content:URL})` 以 iframe 打开）。「模式B `@include` 片段」不含 `<html>`/`<body>`、按钮由 `layer.open` 的 `btn` 数组提供，U5–U8 判 **N/A** 并转 U49 检查。U9–U11 两种模式均适用。先按 U50 判定模式，再执行本节。
 
 | # | 检查项 | 级别 | 检查方法 |
 |---|--------|------|----------|
@@ -97,3 +99,13 @@
 |---|--------|------|----------|
 | U46 | 界面日期显示 `Y-m-d H:i:s` 格式，禁止 ISO 8601（`2026-05-23T00:16:39.000000Z`）、英文可读格式 | [严重] | 页面访问 + Grep 前端 `format\(` 核对日期格式化（CMSPRO 规则第1章） |
 | U47 | 后端模型已配置 `$casts`（`datetime:Y-m-d H:i:s`）或重写 `serializeDate()`；前端/Controller 不做二次 format | [强制] | 读 Models 核对（CMSPRO 规则第1章） |
+
+## 2.10 表单实现模式与分页参数（常见问题回归防护）
+
+> 依据：开发文档第六章「表单页的两种实现模式」、《应用视图规范》§1.4/§3、`rules/CMSPRO-v5-应用开发常见问题.md` 第13章。
+
+| # | 检查项 | 级别 | 检查方法 |
+|---|--------|------|----------|
+| U48 | 后台列表 `table.render` 声明 `request: { pageName: 'page', limitName: 'per_page' }`，与后端 Service 统一读取的 `per_page` 对齐；后端新增分页接口一律读 `per_page`，不得读 `limit` | [强制] | Grep 视图目录 `table.render` 上下文核对 `limitName`；Grep Services 核对分页参数名（常见问题第13章：Layui 默认发 `limit`，后端读 `per_page` 取不到 → 回退默认 15 条，每页条数设置全部失效；与 U34/P2 交叉核对） |
+| U49 | 模式B（`@include` 片段）的 `form.blade.php`：仅含隐藏容器（`<div id="xxxFormTpl" style="display:none;">`），不输出 `<!DOCTYPE>`/`<html>`/`<body>`；由 `index.blade.php` 末尾 `@include('{命名空间}::Admin.{模块}.form')` 注入；以 `layer.open({type:1, content:$('#xxxFormTpl').html()})` 打开并在 `success` 回调回填数据；片段内 laytpl 模板仍须 `@verbatim` 包裹（与 U12 交叉核对），且不重复 `layui.use` | [强制] | 读 form.blade.php 首行与 index.blade.php 末尾 `@include`、`openForm()` 实现核对（开发文档第六章·模式B；参考 NiurenInkblog `Views/Admin/`） |
+| U50 | 同一应用内表单实现模式保持统一（模式A 独立页面 / 模式B `@include` 片段），不混用；模式选型与场景匹配：富文本、图集、多 Tab、需独立 URL → 模式A；简单弹窗、零额外请求 → 模式B | [建议] | [人工] 抽读 2–3 个功能模块的 form.blade.php 与对应控制器（是否含 `create()`/`edit()`）判定模式一致性（开发文档第六章·两种模式对比表；参考 CmsproDemo `Views/Admin/projects/`） |

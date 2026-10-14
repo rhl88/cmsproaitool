@@ -458,6 +458,220 @@ $this->assertFileDoesNotExist(app_path('Apps/{AppName}/Services/OldService.php')
 
 ***
 
+## 15. 安装报错 50008：Undefined array key "title"（菜单声明缺 title / 误用 divider）
+
+### 现象
+
+调用 `/api/admin/apps/{appId}/local-install` 安装应用，返回：
+
+```json
+{ "code": 50008, "message": "安装失败：Undefined array key \"title\"", "data": null }
+```
+
+### 根因
+
+- `manifest.json` 的 `user_menus`（或 `menus` / `home_menus`）中存在一项**缺少 `title` 字段**的菜单声明，典型是误用了框架不支持的分隔符类型：
+
+```json
+{ "type": "divider", "order": 5 }
+```
+
+- 框架安装流程 `AppManagerService::install()` → `registerMenus()` 会遍历 `menus`、`user_menus`、`home_menus`，对每一项调用 `createMenuRecord()`；该方法在新建 / 更新菜单记录时**无条件读取 `$data['title']`**（见 `app/Services/AppManagerService.php` 约 L593、L601）。
+- 遇到无 `title` 的项即抛出 `Undefined array key "title"`，被安装流程捕获后统一包装为业务错误码 **50008「安装失败」**。
+- 本质：框架菜单注册机制**不支持 `divider` 等无 title 的菜单类型**——每个声明项都会被注册为一条 `AdminMenu` 记录，`title` 为必填字段（用作菜单名称）。
+
+### 修复方案（应用内，零框架改动）
+
+- 删除 `manifest.json` 中所有缺少 `title` 的菜单项（如 `divider` 分隔符）。
+- 确保 `menus` / `user_menus` / `home_menus` 的每一项（含 `children` 子项）都含 `title`。
+- 菜单视觉分隔应通过前端样式 / 模板实现，而非在 manifest 中声明 divider。
+
+### 验证
+
+- 校验 manifest JSON 合法，并递归检查 `menus` / `user_menus` / `home_menus` 全部菜单项（含 children）均含 `title`，预期输出 `OK: all menu items have title`。
+- 重新调用 `local-install` 安装，预期成功、不再返回 50008。
+
+### 通用经验
+
+- manifest 的 `menus` / `user_menus` / `home_menus` 每一项 `title` 必填；框架不支持 `divider` 类型菜单项，声明即导致安装崩溃（50008）。
+- 排查 50008「Undefined array key "xxx"」类安装错误，优先核对 manifest 各声明项的必填字段完整性（先看数据），而非猜测框架逻辑。
+- 菜单分隔通过前端 CSS / 模板实现，不要写入 manifest。
+
+***
+
+## 16. Windows 正常但 Linux 报 View not found（视图目录名大小写不一致）
+
+### 现象
+
+本地 Windows 开发一切正常，应用导出后在 Linux 主机安装，访问某个后台页面报服务器内部错误：
+
+```
+InvalidArgumentException
+View [Admin.Settings.index] not found.
+在 .../vendor/laravel/framework/src/Illuminate/View/FileViewFinder.php 第 138 行
+```
+
+特征：**只有个别页面炸，其余页面全部正常**；本地无论如何都复现不出来。
+
+### 根因
+
+Windows NTFS 文件系统大小写不敏感，Linux ext4 大小写敏感。视图名与磁盘实名大小写错位时，Windows 能命中、Linux 命中不了：
+
+| 位置         | 值                                            |
+| ---------- | -------------------------------------------- |
+| 代码引用       | `view('inkblog::Admin.Settings.index')`（大写 `S`） |
+| 磁盘实名       | `Views/Admin/settings/index.blade.php`（小写 `s`）  |
+
+Windows 下二者等价，页面正常渲染；Linux 下 `FileViewFinder` 找不到 `Settings/` 目录，抛 `InvalidArgumentException`。
+
+**为何第 2 章的排查方法在此不适用**：视图不走 PSR-4 自动加载，走 Laravel 的 `FileViewFinder`。所以报错是 `View [...] not found` 而非 `require(): Failed to open stream`，`app_id_to_class_name()` 与 `AppServiceProvider::registerEnabledApps()` 日志都查不出问题。这是**同根因、不同层**的两回事，第 2 章管类加载层，本章管视图层。
+
+**离群项识别**：出问题应用的 `Views/Admin` 下有 8 个子目录，其中 7 个是 PascalCase（`About` / `Dashboard` / `Importer` / `JournalCategory` / `Nav` / `Note` / `Tag`），只有 `settings` 是小写。**同一目录下命名风格离群的那个，就是嫌疑犯**。
+
+### 修复方案（应用内，零框架改动）
+
+优先**改目录名对齐多数派**，而不是改代码迁就离群目录——前者零代码改动且命名恢复一致，后者会让离群项固化下来。
+
+Windows 下纯大小写重命名必须两步，一步会被系统判定为同名而拒绝：
+
+```powershell
+Rename-Item "Views\Admin\settings" "_tmp"
+Rename-Item "Views\Admin\_tmp"     "Settings"
+```
+
+彻底做法是把平铺在端目录下的 Blade 文件一并收进功能子目录，使整个 `Views/Admin` 风格统一。本例最终重构为 17 个功能子目录（`About` / `Album` / `Comment` / `Dashboard` / `Favorite` / `Importer` / `Journal` / `JournalCategory` / `Link` / `Message` / `Moment` / `Nav` / `Note` / `Settings` / `Space` / `Tag` / `Wish`），目录内 `index.blade.php`（列表页）与 `form.blade.php`（表单片段，经 `@include` 注入）分离，同步更新各控制器 `$viewName` 属性、`view()` 调用与 `@include` 路径。
+
+> **命名风格说明（重要）**：本例是**存量应用**，重构时就地对齐了目录内多数派的 PascalCase（`Tag` / `Note` / `Settings`…），目的是「消除混用」，不是「推行命名规范」。**新应用一律用小写复数 + 连字符**（`tags/`、`notes/`、`settings/`、`journal-categories/`），见[《应用视图规范》§1.3](./应用视图规范.md) 与[《CmsPro-v5 应用开发文档》第六章「视图开发」](./CmsPro-v5-应用开发文档.md)。存量应用不强制迁移——本章的关键结论是「**同一层级禁止混用大小写风格**」，而非「必须采用哪一种风格」。
+
+> 🔴 本地重命名不会自动同步到导出包与线上已装实例，必须**重新导出、重新安装或升级**。另需注意 Linux 下解压覆盖与 Git 对纯大小写重命名可能不生效，稳妥做法是先删旧目录再放新目录。
+
+### 验证
+
+本地 Windows **验不出**大小写问题（文件系统本身不敏感），必须靠大小写敏感的全量比对。下面两段脚本一次扫全应用，比逐个点页面可靠得多——视图引用散落在 `$viewName` 属性、`view()`、`@include`、`@extends` 中，人工点查必漏。
+
+两段脚本均已实测可跑，只需改开头的 `$App` 与 `$Ns` 两个变量。
+
+**① 视图名大小写审计**
+
+原理：PowerShell 的 `-ccontains` 是**大小写敏感**比较，`-contains` 是**不敏感**比较，两者相减即可精确分离「大小写错位」与「完全不存在」。
+
+```powershell
+$App = "NiurenInkblog"   # 应用目录名
+$Ns  = "inkblog"         # loadViewsFrom() 注册的视图命名空间
+
+$root = "code\app\Apps\$App"; $vp = "$root\Views\"
+$real = Get-ChildItem "$root\Views" -Recurse -File -Filter *.blade.php | ForEach-Object {
+    (($_.FullName.Substring($vp.Length)) -replace '\\','.') -replace '\.blade\.php$',''
+}
+$refs = @()
+Get-ChildItem $root -Recurse -File -Include *.php |
+  Select-String -Pattern ($Ns + '::([A-Za-z0-9_.\-]+)') -AllMatches |
+  ForEach-Object { $f = $_.Filename; $l = $_.LineNumber;
+    $_.Matches | ForEach-Object { $refs += [pscustomobject]@{Name=$_.Groups[1].Value;File=$f;Line=$l} } }
+"=== 引用总数: $($refs.Count) / 真实视图数: $($real.Count) ==="
+"--- 大小写不匹配（Linux 必炸）---"
+$refs | Where-Object { ($real -ccontains $_.Name) -eq $false -and ($real -contains $_.Name) } |
+  ForEach-Object { "{0}:{1} -> {2}" -f $_.File, $_.Line, $_.Name }
+"--- 完全未命中（可能是动态拼接）---"
+$refs | Where-Object { ($real -contains $_.Name) -eq $false } |
+  ForEach-Object { "{0}:{1} -> {2}" -f $_.File, $_.Line, $_.Name }
+```
+
+修复前本例输出，191 处引用中精确锁定唯一违规点：
+
+```
+=== 引用总数: 191 / 真实视图数: 64 ===
+--- 大小写不匹配（Linux 必炸）---
+SettingController.php:111  ->  Admin.Settings.index
+--- 完全未命中（可能是动态拼接）---
+```
+
+**预期结果**：修复后两个分组标题下均应为空。若「完全未命中」有输出，说明存在运行时拼接的视图名，需人工核对拼接逻辑。
+
+**② PSR-4 类名大小写审计**
+
+同一根因的另一层，报错形式不同（`class not found` / `require(): Failed to open stream`）但同样只在 Linux 暴露。重构视图目录时顺手一并扫，避免二次踩坑：
+
+```powershell
+$App  = "NiurenInkblog"   # 应用目录名
+$root = "code\app\Apps\$App"
+$bad = @(); $n = 0
+Get-ChildItem $root -Recurse -File -Filter *.php | Where-Object { $_.FullName -notlike "*\Views\*" } | ForEach-Object {
+  $c = Get-Content $_.FullName -Raw
+  if ($c -match '(?m)^\s*namespace\s+([^;]+);') {
+    $ns = $Matches[1].Trim(); $cn = $null
+    if ($c -match '(?m)^\s*(?:final\s+|abstract\s+)?(?:class|interface|trait|enum)\s+(\w+)') { $cn = $Matches[1] }
+    if ($cn) {
+      $n++
+      $expect = ($ns + '\' + $cn) -replace '\\','.'
+      $actual = ('App.Apps.' + $App + '.') + (($_.FullName.Substring($root.Length+1) -replace '\\','.') -replace '\.php$','')
+      if ($actual -cne $expect) { $bad += ("{0}`n   声明: {1}`n   路径: {2}" -f $_.Name, $expect, $actual) }
+    }
+  }
+}
+"=== 已检查类文件: $n ==="; "--- PSR-4 大小写/路径不一致 ---"; if ($bad) { $bad } else { "(无)" }
+```
+
+**预期结果**：`(无)`。本例实测 104 个类文件全部一致。
+
+最后跑应用测试确认重构无回归：
+
+```powershell
+cd code; php artisan test app/Apps/NiurenInkblog/Tests --colors=never
+```
+
+### 通用经验
+
+- **视图名与磁盘路径必须逐字符大小写一致**。Windows 开发、Linux 部署的项目里，大小写错位是「本地全绿、线上 500」的经典成因，且只炸被错位的那几个页面，极易漏测。
+- **改目录名对齐多数派，不要改代码迁就离群目录**：前者零代码改动且恢复一致性，后者让离群项固化。
+- **Windows 下纯大小写重命名必须两步**（先改临时名再改目标名），一步会因判定同名而失败。
+- **上线前用脚本做大小写敏感全量比对，别靠点页面**。判定标准是「两个分组标题下均为空」，可写进发版检查清单。
+- **审计必须覆盖两层**：视图名（`FileViewFinder`）与 PSR-4 类名（自动加载）。二者根因相同、报错不同，只查一层会漏。
+- 除视图与类名外，`Assets/` 静态资源路径、`Routes/*.php` 文件名、`@include` 引用的框架视图同样受大小写敏感影响，重构时一并核对。
+- 排查此类「本地正常、线上报错」问题，**先看两边文件系统差异，再从报错文案反推**；`FileViewFinder.php` 报 `View [...] not found` 而视图文件确实存在时，几乎必然是大小写问题。
+
+***
+
+## 17. phpunit --no-configuration 跑 RefreshDatabase 测试，真实库被 migrate:fresh 清空
+
+### 现象
+
+为验证某应用的数据导入逻辑，新建了一个使用 `RefreshDatabase` 的功能测试，并用 `vendor/bin/phpunit --no-configuration app/Apps/{AppName}/Tests/XxxSmokeTest.php` 直接运行。测试跑完后，`.env` 指向的真实业务库（MySQL）中**所有业务数据表（系统数据、其它应用数据）全部消失**，仅少数系统表被迁移重建到一半，且事前无任何备份，数据不可逆丢失。
+
+### 根因
+
+1. `RefreshDatabase` 在测试启动时执行 `migrate:fresh`：**先 `DROP` 当前连接数据库的全部表，再重跑迁移**，本质是「毁库重建」。
+2. 项目的清库护栏在 `code/phpunit.xml`：`<env name="DB_CONNECTION" value="sqlite"/>` + `DB_DATABASE=:memory:` + `DB_URL=`（空），把测试锁定在内存库。
+3. `--no-configuration` 参数**不加载 `phpunit.xml`**，上述 `<env>` 全部失效，DB 连接回退到 `.env` 的真实 MySQL 库。
+4. 于是 `migrate:fresh` 作用到真实库，`DROP` 掉全部表；因框架表与应用表迁移依赖顺序问题，重建只跑到一半中断，真实数据尽失。
+5. 根本原因是操作决策错误：明知 `RefreshDatabase` 会清库，却在**未确认「当前连的是哪个库」**的情况下，用**绕过配置隔离**的方式运行。
+
+### 修复方案（预防为主，事故本身不可逆）
+
+1. **运行测试统一用 `php artisan test`**（必然加载 `phpunit.xml`，锁定 `sqlite :memory:`）；**严禁 `phpunit --no-configuration`** 或任何绕过 `phpunit.xml` 的运行方式。
+2. 运行任何带 `RefreshDatabase` / `DatabaseMigrations` 的测试前，先只读确认当前连接库：
+   ```php
+   dump(config('database.default'));                                               // 期望 sqlite
+   dump(config('database.connections.' . config('database.default') . '.database')); // 期望 :memory:
+   ```
+3. `migrate:fresh` / `db:wipe` / `migrate:reset` 等破坏性命令执行前，一律先核对目标库名，确认非真实库。
+4. 制度兜底：生产/开发库账号回收 `DROP` 权限；重要库常备备份 + 开启 binlog（ROW 格式），事故后可按时间点重放恢复。
+5. 已发生的清库属不可逆破坏，**只能靠 binlog 重放或备份恢复，无法用代码「修复」**。
+
+### 验证
+
+- 跑 `php artisan test app/Apps/{AppName}/Tests` 前后，真实库表数量与行数保持不变（测试全程只作用于 `:memory:`）。
+- 在测试基类 `setUp` 或首个用例打印当前库名，确认输出为 `:memory:`。
+
+### 通用经验
+
+- **清库类 Trait（`RefreshDatabase`/`DatabaseMigrations`）的安全性 100% 取决于「当前连的是哪个库」**，不是「用没用 Trait」；连到真实库用它，等于亲手 `migrate:fresh` 生产库。
+- **`--no-configuration` 是「拆掉护栏」的操作**：它让 `phpunit.xml` 里的 `DB_DATABASE=:memory:` 隔离失效，是最危险的测试运行方式，任何情况下都不应使用。
+- **破坏性操作（清库/删表/重置/覆盖）前先「只读确认环境」**：几秒钟的库名核对，能避免不可逆的数据灾难。
+- **无备份 + 破坏性命令 = 灾难**：真实库必须常备备份并开启 binlog，否则一次误操作即无法挽回。
+
+***
+
 ## 追加模板
 
 新问题追加时复制本节，填写即可：

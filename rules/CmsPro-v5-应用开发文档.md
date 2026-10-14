@@ -1,6 +1,6 @@
 # CmsPro 应用开发文档
 
-> 版本：1.9 | 更新日期：2026-08-24
+> 版本：1.11 | 更新日期：2026-10-08
 > 适用系统：CmsPro v5.0.0+
 
 ***
@@ -19,6 +19,12 @@ CmsPro 应用系统允许开发者创建独立的功能插件，通过标准化�
 - **钩子系统**：支持 Action 和 Filter 两种钩子类型
 - **版本管理**：支持语义化版本号和增量升级
 - **文档同步**：每个应用根目录包含 `doc/` 目录存放应用文档，应用调整时必须同步更新对应文档
+- **单向依赖**：只允许应用调用框架，框架不调用应用（详见下文说明）
+
+
+***
+
+> **单向依赖原则（强制）**：框架与应用之间只允许「应用 → 框架」一个方向的依赖。框架代码（Provider、中间件、服务等）**不得调用、引用或感知任何具体应用的类与行为**——应用随时可能未安装、未启用或已被卸载，若框架反向依赖应用，应用缺失时系统本身将无法运行。应用使用框架的方式有两类：直接调用框架公开能力（`Route`、`View`、`HookManager` 等），或在应用自己的代码中声明由框架机制承接的行为（如路由注册时链式声明 `->fallback()`，见 25.3.6）。无论哪种方式，「做什么」的决定权都在应用侧，框架只提供机制，不替应用做决定。
 
 
 ***
@@ -45,7 +51,12 @@ code/app/Apps/Blog/
 ├── Migrations/
 │   └── 2026_05_22_000001_create_app_blog_posts_table.php
 ├── Views/
-│   └── index.blade.php
+│   ├── Admin/                    # 后台视图（与 Controllers/Admin 对应）
+│   │   └── posts/                # ★ 按功能模块分文件夹（小写复数）
+│   │       ├── index.blade.php   # ★ 列表页
+│   │       └── form.blade.php    # ★ 表单页
+│   ├── User/                     # 用户端视图（与 Controllers/User 对应）
+│   └── Home/                     # 前台公开视图（与 Controllers/Home 对应）
 ├── Config/
 │   └── blog.php
 ├── Assets/
@@ -615,7 +626,7 @@ Routes/
 
 ```php
 Route::get('/', function () {
-    return view('blog::index');
+    return view('blog::Home.index');
 });
 ```
 
@@ -802,13 +813,47 @@ public function create(array $data): array
 
 ### 视图文件
 
-视图文件放在 `Views/` 目录下，使用命名空间访问：
+视图文件放在 `Views/` 目录下，**按功能模块分文件夹组织**，使用命名空间访问：
 
 ```php
-// 在控制器或路由中
-return view('blog::index');
-return view('blog::posts.form', ['post' => $post]);
+// 在控制器或路由中（路径必须带 Admin / User / Home 端前缀）
+return view('blog::Admin.posts.index');                  // 列表页
+return view('blog::Admin.posts.form', ['id' => $id]);     // 表单页
 ```
+
+### 视图目录组织规范（新应用强制）
+
+**按功能模块分文件夹**：`Views/` 下先按端（`Admin/`、`User/`、`Home/`）分层，每个功能模块（通常对应一个控制器）再建立独立文件夹，列表页与表单页分离，禁止把 Blade 文件平铺在端目录下。
+
+```
+Views/
+├── Admin/
+│   ├── posts/                     # 功能模块文件夹（小写复数）
+│   │   ├── index.blade.php        # 列表页：表格 + 搜索 + 工具栏
+│   │   └── form.blade.php         # 表单页：新增 / 编辑表单
+│   ├── comments/
+│   │   ├── index.blade.php
+│   │   └── form.blade.php
+│   └── settings/
+│       └── index.blade.php        # 无表单的独立页只需 index.blade.php
+├── User/
+│   └── posts/
+│       └── index.blade.php
+└── Home/
+    └── layouts/
+        └── home.blade.php
+```
+
+**命名规则**：
+
+| 层级 | 命名风格 | 示例 |
+|------|---------|------|
+| 端目录（第一层） | PascalCase | `Admin/`、`User/`、`Home/` |
+| 功能模块目录（第二层） | 小写复数；多词用连字符 | `posts/`、`comments/`、`open-types/`、`journal-categories/` |
+| 视图文件 | 固定语义名，不带模块名前缀 | `index.blade.php`、`form.blade.php` |
+
+- 禁止 `posts.blade.php`、`post_form.blade.php`、`Posts/Index.blade.php` 这类扁平或混合风格命名。
+- 同一目录下禁止混用大小写风格（Windows 不区分大小写，部署到 Linux 会 500，详见下文陷阱说明）。
 
 ### 视图路径规范
 
@@ -820,12 +865,125 @@ return view('blog::posts.form', ['post' => $post]);
 
 | 目录结构 | 正确引用 | 错误引用 |
 |---------|---------|---------|
-| `Views/Admin/Post/index.blade.php` | `blog::Admin.Post.index` | `blog::post.index`（缺少 `Admin` 目录，大小写错误） |
-| `Views/Admin/Comment/index.blade.php` | `blog::Admin.Comment.index` | `blog::comment.index`（缺少 `Admin` 目录，大小写错误） |
+| `Views/Admin/posts/index.blade.php` | `blog::Admin.posts.index` | `blog::posts.index`（缺少 `Admin` 目录）、`blog::Admin.Post.index`（大小写错误） |
+| `Views/Admin/posts/form.blade.php` | `blog::Admin.posts.form` | `blog::Admin.posts`（缺少文件名）、`blog::Admin.Post.form`（大小写错误） |
 | `Views/User/posts/index.blade.php` | `blog::User.posts.index` | `blog::posts.index`（缺少 `User` 目录） |
 | `Views/Home/index.blade.php` | `blog::Home.index` | `blog::home.index`（大小写错误） |
 
-> **常见错误**：直接写 `view('blog::post.index')` 而视图实际在 `Views/Admin/Post/` 目录下。由于视图路径必须从 `Views/` 根目录的第一层子目录开始匹配，缺少 `Admin` 目录层级会导致视图找不到的错误。
+> **常见错误**：直接写 `view('blog::posts.index')` 而视图实际在 `Views/Admin/posts/` 目录下。由于视图路径必须从 `Views/` 根目录的第一层子目录开始匹配，缺少 `Admin` 目录层级会导致视图找不到的错误。
+
+> **⚠️ 大小写敏感陷阱（Windows 开发 / Linux 部署）**：视图名与磁盘目录名大小写不一致时，Windows 下正常渲染，导出到 Linux 主机后报 `InvalidArgumentException: View [...] not found`（500），且**只炸被错位的那几个页面**，本地无法复现。视图不走 PSR-4 自动加载而由 `FileViewFinder` 解析，因此第四章的命名空间 / 路径类问题排查方法（对应常见问题第 2 章）查不出此问题。端目录统一 PascalCase（`Admin`/`User`/`Home`），功能模块目录统一小写复数（`posts`/`comments`），禁止同一目录下混用大小写风格；Windows 下纯大小写重命名须两步（先改临时名再改目标名）。上线前用大小写敏感的全量比对脚本核对**视图名与 PSR-4 类名两层**，问题现场、修复步骤与可直接复用的审计脚本详见 [CMSPRO-v5-应用开发常见问题.md](./CMSPRO-v5-应用开发常见问题.md) 第 16 章。
+
+### 表单页的两种实现模式
+
+`form.blade.php` 有两种落地方式，按表单复杂度择一，**同一应用内保持风格一致**：
+
+| 维度 | 模式 A：独立表单页（iframe） | 模式 B：`@include` 表单片段（DOM） |
+|------|---------------------------|----------------------------------|
+| `form.blade.php` 内容 | 完整 HTML 页面（`<!DOCTYPE html>` + head + body） | 仅一个隐藏容器 `<div id="xxxFormTpl" style="display:none;">` |
+| 控制器 | 需 `create()` / `edit()` 各自 `return view('...form')` | 仅 `index()` 返回 `view('...index')` |
+| 路由 | 需为 form 单独注册路由（拥有独立 URL） | 无额外路由 |
+| 列表页打开方式 | `layer.open({ type: 2, content: '/admin/.../form?id=' + id })` | `layer.open({ type: 1, content: $('#xxxFormTpl').html() })` |
+| index 与 form 关系 | 互不引用，完全独立 | index 内 `@include('{app_id}::Admin.xxx.form')` 注入片段 |
+| 数据回填 | 服务端渲染，或 iframe 内自行 AJAX | 由列表页 JS 在 `success` 回调中回填 |
+| **适用场景** | 表单复杂：富文本、图集上传、多 Tab、字段多，或需要独立 URL（可刷新 / 可分享 / 可被其他页面复用） | 表单简单：几个输入框的弹窗；追求零额外请求、打开更快 |
+| **参考实现** | `app/Apps/CmsproDemo/Views/Admin/projects/`（`index.blade.php` + `form.blade.php`）配合 `Controllers/Admin/ProjectController.php` | `app/Apps/NiurenInkblog/Views/Admin/`（17 个功能文件夹，列表页 + `@include` 表单片段） |
+
+#### 模式 A：独立表单页 + iframe 加载
+
+`form.blade.php` 是一个完整页面，由独立路由渲染，列表页用 iframe 弹层打开。
+
+```php
+// Controllers/Admin/ProjectController.php
+public function create()
+{
+    return view('cmspro.demo::Admin.projects.form');
+}
+
+public function edit($id)
+{
+    return view('cmspro.demo::Admin.projects.form', ['id' => $id]);
+}
+```
+
+```js
+// Views/Admin/projects/index.blade.php
+function openForm(id) {
+    layer.open({
+        type: 2,
+        title: id ? '编辑项目' : '新增项目',
+        area: ['600px', '600px'],
+        shade: [0.5, '#000'],
+        shadeClose: 0,
+        closeBtn: 1,
+        content: '/admin/cmspro/demo/projects/form?id=' + id
+    });
+}
+```
+
+```html
+<!-- Views/Admin/projects/form.blade.php：完整页面结构 -->
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>项目表单</title>
+    {{-- 引入 pear.css / admin.css / variables.css 等样式与权限脚本 --}}
+    <style>html, body { height: 100%; overflow: hidden; }</style>
+</head>
+<body>
+<form class="layui-form" lay-filter="projectForm" id="projectForm">
+    {{-- 表单字段 --}}
+</form>
+</body>
+</html>
+```
+
+> iframe 模式下表单页是独立文档，必须自行引入 CSS/JS 与 `@include('admin.partials.permission-script')`，不能依赖列表页已加载的资源。
+
+#### 模式 B：`@include` 表单片段 + DOM 加载
+
+`form.blade.php` 只放隐藏容器，由列表页 `@include` 注入后取 HTML 交给 layer 弹层。
+
+```blade
+{{-- Views/Admin/tags/index.blade.php 末尾注入表单片段 --}}
+@include('inkblog::Admin.tags.form')
+```
+
+```html
+<!-- Views/Admin/tags/form.blade.php：仅隐藏容器，不写完整页面 -->
+<div id="tagFormTpl" style="display:none;">
+    <form class="layui-form ib-dialog" lay-filter="tagForm" id="tagForm">
+        {{-- 表单字段 --}}
+    </form>
+</div>
+```
+
+```js
+// Views/Admin/tags/index.blade.php
+function openForm(row) {
+    layer.open({
+        type: 1,
+        title: row ? '编辑标签' : '新增标签',
+        area: ['480px', '260px'],
+        shade: [0.5, '#000'],
+        shadeClose: false,
+        closeBtn: 1,
+        content: $('#tagFormTpl').html(),
+        btn: ['保存', '取消'],
+        success: function (layero) {
+            var $form = layero.find('.ib-dialog');
+            if (row) { $form.find('[name="name"]').val(row.name || ''); }
+            form.render(null, 'tagForm');
+        }
+    });
+}
+```
+
+> **模式 B 注意事项**：
+> - 隐藏容器内若含 Layui `laytpl` 模板（`<script type="text/html">`），必须用 `@verbatim ... @endverbatim` 包裹，否则 `{{ }}` 会被 Blade 抢先解析。
+> - `@include` 只是把片段文本拼进主页面，片段内的 JS 仍在主页面作用域执行，不要重复 `layui.use`。
+> - 一个模块有多个弹层（如列表 + 分类管理）时，可在同一个 `form.blade.php` 内放多个隐藏容器，或拆为 `form.blade.php` + `category-form.blade.php`，由 index 分别 `@include`。
 
 ### 使用后台布局
 
@@ -3957,7 +4115,7 @@ use App\Apps\Blog\Controllers\PostController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
-    return view('blog::index');
+    return view('blog::Home.index');
 });
 Route::get('/posts', [PostController::class, 'index']);
 Route::get('/posts/create', [PostController::class, 'create']);
@@ -3995,6 +4153,8 @@ Route::delete('/posts/{id}', [PostController::class, 'destroy']);
 22. **配置同步 seedDefaultConfigs 必须遵守三向同步规则**：`seedDefaultConfigs()` 以 `manifest.json` 为唯一基准，新增配置项写入默认值，已有配置项保留用户设置的 value（仅更新结构），已从 manifest 移除的配置项必须清理 DB 残留。禁止使用 `updateOrCreate` 全覆盖写入 value。该方法必须在 `install()` 和 `upgrade()` 中同时调用。详见第十二章「配置同步规范」
 23. **菜单声明推荐使用 code 字段**：`menus`/`user_menus`/`home_menus` 中每个菜单项推荐声明 `code` 字段（如 `"code": "blog_posts"`），作为菜单稳定标识符。升级时系统按 `(app_id, code, terminal_type)` 匹配旧菜单，保留菜单 ID 和角色关联，避免 path 调整或菜单重组时角色权限丢失。code 字段为可选，未声明时系统按 path 自动 slug 化生成兜底，但自动生成的 code 在 path 变化时也会变化，无法保证稳定。一旦声明 code，后续版本不要修改 code 值。详见第十三章「菜单 code 字段」
 24. **菜单目录不声明 path 且 code 全局唯一（硬性规范）**：`menus` / `user_menus` 中含 `children` 的目录（顶级分组菜单）不得声明 `path` 字段，禁止写 `"path": "/"`；目录（父级）的 `code` 不得与任何子菜单的 `code` 相同，同一 `menus` 结构内 code 必须全局唯一。`home_menus` 为扁平结构、无目录层级，每个菜单项均为叶子导航，必须声明 `path`。详见第十三章「菜单声明」
+25. **视图名与磁盘路径大小写必须逐字符一致（硬性规范）**：Windows 文件系统大小写不敏感、Linux 敏感。视图名与目录实名大小写错位时本地渲染正常，导出到 Linux 主机后报 `InvalidArgumentException: View [...] not found`（500），且只炸被错位的那几个页面，本地无法复现。视图目录名端层级统一 PascalCase（`Admin`/`User`/`Home`）、功能模块层级统一小写复数（`posts`/`comments`），禁止同一目录下混用大小写风格；纠正时改目录名对齐多数派，不要改代码迁就离群目录；Windows 下纯大小写重命名须两步（先改临时名再改目标名）。视图由 `FileViewFinder` 解析、不走 PSR-4 自动加载，故第 9 条的目录名规则查不出此问题，上线前须用大小写敏感的全量比对脚本核对**视图名与 PSR-4 类名两层**。详见第六章「视图路径规范」与 [CMSPRO-v5-应用开发常见问题.md](./CMSPRO-v5-应用开发常见问题.md) 第 16 章
+26. **视图按功能模块分文件夹，列表页与表单页分离（新应用强制）**：`Views/{Admin|User|Home}/` 下禁止平铺 Blade 文件，每个功能模块（通常对应一个控制器）建立独立子目录，命名为**小写复数**、多词用**连字符**（`posts/`、`open-types/`、`journal-categories/`）；目录内列表页固定 `index.blade.php`、表单页固定 `form.blade.php`，禁止 `posts.blade.php`、`post_form.blade.php` 这类带模块名的扁平命名。`form.blade.php` 有两种落地模式——模式 A 完整独立页面 + `layer.open(type: 2)` iframe 加载（需 `create()`/`edit()` 路由，适用复杂表单），模式 B 隐藏容器片段 + `@include` 注入 + `layer.open(type: 1)` DOM 加载（无额外路由，适用简单弹窗表单）——同一应用内保持一致。存量应用不强制迁移。参考实现：模式 A 见 `app/Apps/CmsproDemo/Views/Admin/projects/`，模式 B 见 `app/Apps/NiurenInkblog/Views/Admin/`。详见第六章「视图目录组织规范」与「表单页的两种实现模式」
 
 ***
 
@@ -4556,7 +4716,7 @@ class PostController extends Controller
 
     public function create()
     {
-        return view('blog::User.posts.create');
+        return view('blog::User.posts.form');
     }
 }
 ```
@@ -6039,4 +6199,175 @@ foreach ($data as $code => $value) {
 2. **直接改数据库时**：若手动修改 `config_items` 表切换模式，必须同步修改应用配置表，否则路由变了但链接生成仍按旧模式。
 3. **切换后清缓存**：修改访问模式后必须执行 `php artisan route:clear && php artisan config:clear && php artisan cache:clear`。
 4. **自测建议**：切换每种模式后，分别验证「路由注册」（`php artisan route:list`）、「页面访问」（首页/商品详情/登录页）、「链接生成」（`frontUrl()` 输出）三项，确保三模式均正常。
+
+***
+
+## 二十五、应用故障防护
+
+> 本章说明系统为「单个应用故障不拖垮全站」提供的防护机制，以及应用开发者必须遵守的自我保护规范。系统级防护由框架统一实现，应用**不做任何事也受保护**；应用级防护针对系统层**故意不兜**的场景，必须由应用开发者自行实现，否则故障会按「明确不兜」的方式扩散。
+
+### 25.1 防护分工
+
+| 层级 | 职责 | 一句话概括 |
+|------|------|-----------|
+| 系统级 | 兜「扩散」 | 保证一个应用坏，不拖垮后台登录、菜单、其他应用页面 |
+| 应用级 | 兜「功能」 | 故障时自己降级出可用的空态（空菜单、空列表），而不是被系统跳过导致功能消失 |
+
+系统层**明确不兜**的两类异常（应用必须自知）：
+
+1. **业务事件监听器的异常传播**：`Event::listen()` 注册的普通事件监听器（如订单支付 `OrderPaid`）抛异常时**原样向上传播**。这是有意设计——多数监听器与派发方同事务，靠异常回滚保证一致性（如「订单已支付但订阅未激活」的静默不一致比显式失败更难排查）。因此**跨应用事件监听器必须自带 try-catch**，见 25.3.2。
+2. **编译期 Fatal Error**：如全局函数重名，PHP 层面无法捕获。应用开发时禁止在公共文件声明全局函数/类（见第二十章注意事项）。
+
+### 25.2 系统级防护机制（开发者须知的行为约定）
+
+#### 25.2.1 启动熔断
+
+**覆盖场景**：应用 ServiceProvider 的 `register()` / `boot()` 抛出任何异常。
+
+**机制**（实现在 `app/Providers/AppServiceProvider.php` 与 `app/Services/AppCircuitBreaker.php`）：
+
+1. 框架启动时逐个注册应用 Provider，每个注册调用被 try-catch 包裹，异常按异常文件路径反查所属应用并计数；
+2. 失败达到阈值（当前 `THRESHOLD = 1`）即写入状态文件，该应用被**熔断**；
+3. 后续请求直接跳过熔断应用（不注册、不启动），其异常不再有机会中断框架启动；
+4. 访问已熔断应用的页面时渲染专用提示页（`resources/views/errors/app-circuit-tripped.blade.php`），告知应用标识、故障原因与复位方式；其余应用与后台完全正常。
+
+**半开与复位**：
+
+- 熔断超过 `COOLDOWN = 600` 秒后自动放行一次重试（半开），避免偶发故障导致永久禁用；
+- 手动复位：删除 `storage/framework/app-circuit/{app_id}.json`（如 `niuren.boxcode.json`），或等待 600 秒。
+
+**开发者须知**：
+
+- 熔断只认**启动期**异常。应用上线后运行时业务异常（控制器、Service 层 bug）不参与熔断计数，只影响该应用自身页面——这是防误杀设计；
+- 触发熔断后应用整体失效（路由未注册，页面全部 404/提示页），因此**不要把可降级的初始化逻辑写在 boot() 里硬抛异常**；
+- 状态文件目录不存在时熔断器自动按「无故障」处理，静默放行。
+
+#### 25.2.2 钩子链隔离
+
+**覆盖场景**：应用通过 `HookManager` 注册的 Action / Filter 回调抛异常。
+
+**机制**（实现在 `app/Services/HookManager.php`）：
+
+- 单个回调异常被捕获并记录日志（含 `app_id`），链条**继续执行**其余回调；
+- Filter 回调抛异常时，`$value` 保持进入该回调之前的值，链条继续向后传递。因此即使某应用的 filter 出错：`admin.before_login` 拿到的仍是用户提交的凭据（管理员可正常登录后台禁用故障应用）、`menu.rendering` 拿到的仍是菜单树（后台不因此全页 500）。
+
+**日志**：`storage/logs/system-YYYY-MM-DD.log` 中搜索「钩子回调执行失败」，context 含 `hook` / `type` / `app_id` / `location` 字段，可直接定位故障应用。
+
+#### 25.2.3 视图注入隔离
+
+**覆盖场景**：应用通过 `View::composer()` / `View::creator()` 注册的视图回调抛异常（含挂在框架共享布局上的注入）。
+
+**机制**（实现在 `app/Providers/AppServiceProvider.php` 的 `guardViewComposers()`）：
+
+- 全部应用注册完毕后，框架将 Dispatcher 中 `composing:` / `creating:` 前缀的监听器替换为带 try-catch 的等价闭包；
+- 回调抛异常时记录日志（含 `app_dir`）并跳过该注入，**页面照常渲染**，最坏只是少了该应用的注入内容；
+- 业务事件监听器不受影响（见 25.1「明确不兜」第 1 条）。
+
+**日志**：搜索「视图 composer 回调执行失败」。
+
+#### 25.2.4 数据库不可用降级
+
+**覆盖场景**：框架启动时读取启用应用列表失败（数据库连接故障）。
+
+**机制**：记录 Log warning（「读取启用应用列表失败，本次请求不注册任何应用」）后本次请求不注册任何应用。框架本体可用，但所有应用功能缺失——数据库恢复后自动复原。日志写文件不依赖数据库，故数据库故障时依然可查。
+
+### 25.3 应用级防护清单（编码规范）
+
+> 本章全部防护机制在官方示例应用中有**可交互演示**：后台菜单「Demo示例应用 → 异常演示」（含总览、表缺失降级、钩子链隔离、视图注入隔离、事件监听器对比、启动熔断生命周期 6 个演示页），实现见 `app/Apps/CmsproDemo/Services/DemoExceptionService.php` 与 `Controllers/Admin/ExceptionDemoController.php`，可直接作为应用级防护的编码参考。
+
+#### 25.3.1 数据访问前检查依赖存在【必须】
+
+应用的数据表在安装期、升级期、卸载残留期可能不存在，Service 层直接查询会抛 SQL 异常。凡**运行时数据访问入口**（Service 方法、composer 回调、钩子回调）访问本应用数据表前，必须检查表存在：
+
+```php
+// 示例：Services/DemoExceptionService.php::tableMissingDemo()
+// 可交互演示：后台「异常演示 → 表缺失降级」，对比不检查与检查两种写法
+if (! \Illuminate\Support\Facades\Schema::hasTable((new DemoProject())->getTable())) {
+    return collect(); // 表不存在时降级为空数据，而非抛异常
+}
+```
+
+生产应用参考：`app/Apps/NiurenInkblog/Services/NavService.php` 的 `load()`（`return []` 降级）。
+
+> 注意与第九章迁移幂等检查区分：迁移中的 `Schema::hasTable()` 是为了防重复建表报错；本条的目的是运行时降级。两者写法相同、目的不同，缺一不可。
+
+#### 25.3.2 跨应用事件监听器必须自带异常隔离【必须】
+
+监听其他应用事件（如 Onlinepay 的 `OrderPaid` / `RefundCompleted`）的 Listener，其 `handle()` **必须**整体包 try-catch 并记录日志。原因见 25.1：系统层对业务事件不做隔离，任一监听器抛异常会中断整条支付回调链，排在它之后的监听器（含其他应用的财务处理）永不执行。
+
+```php
+// 示例：整体隔离写法（可交互演示：Services/DemoExceptionService.php::eventListenerDemo()，
+// 后台「异常演示 → 事件监听器对比」，对比裸监听器与带隔离监听器的行为差异）
+public function handle(OrderPaid $event): void
+{
+    try {
+        // ... 业务逻辑（查询 + 写库一体，靠 catch 前的抛出自然回滚） ...
+    } catch (\Throwable $e) {
+        Log::error('预约订单支付处理失败', [
+            'order_no' => $event->order->order_no ?? null,
+            'exception' => get_class($e),
+            'message' => $e->getMessage(),
+        ]);
+    }
+}
+```
+
+生产应用参考：`app/Apps/CmsproAppointment/Listeners/HandleAppointmentPaymentSuccess.php`（分段隔离写法，整体包裹为最佳实践）。
+
+降级原则：catch 后**本应用放弃本次处理并留日志**，绝不再向外抛异常；不可静默吞掉后返回"成功"假象的数据写半截问题——需要事务一致性的写操作应放在同一个 try 块内，靠 catch 前的抛出自然回滚。
+
+#### 25.3.3 视图 composer 建议自带降级【建议】
+
+系统层的视图注入隔离（25.2.3）只能「跳过注入」，应用数据类 composer 建议自带 try-catch + 空集合降级，让页面在故障时仍能渲染出完整空态：
+
+```php
+// 示例：数据类 composer 自带 try-catch + 空集合降级
+// 可交互演示：后台「异常演示 → 视图注入隔离」，同时展示系统级兜底（跳过注入）与应用级降级（空态渲染）的分工
+View::composer(['cmspro.demo::Admin.projects.index'], function ($view) {
+    try {
+        $view->with('projects', DemoProject::query()->latest()->get());
+    } catch (\Throwable) {
+        $view->with('projects', collect()); // 降级为空集合，页面渲染完整空态
+    }
+});
+```
+
+生产应用参考：`app/Apps/Appstore/ServiceProvider.php` 的 `registerViewComposers()`。
+
+#### 25.3.4 视图挂载范围【必须】
+
+- composer/creator **必须挂在应用自有命名空间视图**上（如 `cmspro.blog::Home.layouts.home`）；
+- 挂载框架共享视图（如 `layouts.admin`）属于高影响面操作，回调内**每一行**都可能影响后台全部页面，仅限确需向后台注入全局资源的场景（范本见 CmsproWebos 的入口注入），且回调体必须遵守 25.3.3。
+
+#### 25.3.5 boot() 保持轻量【必须】
+
+boot() 阶段的异常会触发启动熔断（25.2.1），应用**整体失效**。因此：
+
+- boot() 中禁止执行可能失败的初始化逻辑（外部 HTTP 调用、硬依赖的表查询、文件系统强依赖操作）；
+- 确需初始化的数据（如动态路由参数）应在首次使用时懒加载，或在失败时降级为空值而非抛异常。
+
+#### 25.3.6 根路径通配路由必须声明 fallback【必须 · root 模式应用】
+
+root 模式应用（占用根路径 `/`）常用 `/{参数}` 单段通配路由做栏目兜底分发。Laravel 按注册顺序匹配路由，这类路由会把**其他应用**注册的单段前端路径（如 path 模式应用的 `/cmspro-demo`）当成自己的栏目参数吞掉，渲染出页面型 404。按第一章「单向依赖原则」，框架不调用应用、也不干预应用路由语义，兜底意图必须由应用在注册时自行链式声明 `->fallback()`，Laravel 会把 fallback 路由排在**全部常规路由之后**匹配：
+
+```php
+// 范本：app/Apps/NiurenYiyuan/Routes/home.php 的栏目页路由
+Route::get('/{menuPath}', [HomeController::class, 'menu'])
+    ->where('menuPath', '[a-zA-Z0-9_-]+')
+    ->name('menu')
+    ->fallback(); // 声明为兜底：排在全部常规路由之后匹配，不吞噬其他应用路径
+```
+
+- 声明 fallback 后，本应用的静态路由（`/search` 等）与多段参数路由（`/{menuPath}/detail/{id}`）仍按常规优先匹配，行为不变；
+- 「注册在最后」仅保证同组内的注册顺序，`->fallback()` 才是框架级匹配顺序保证，二者同时保留。
+
+### 25.4 故障排查入口
+
+| 现象 | 排查位置 |
+|------|---------|
+| 某应用页面显示熔断提示页 | `storage/framework/app-circuit/{app_id}.json` 查看 `last_error` / `last_file`；`storage/logs/system-YYYY-MM-DD.log` 搜索应用目录名 |
+| 后台菜单/页面功能缺失但无报错 | 日志搜索「钩子回调执行失败」或「视图 composer 回调执行失败」，context 中 `app_id` / `app_dir` 直接定位 |
+| 所有应用突然消失 | 日志搜索「读取启用应用列表失败」，确认数据库状态 |
+| 应用整体 404 但未熔断 | 确认应用是否被禁用（后台应用管理），检查 `route:list` 输出 |
+| 某应用前端首页 404 但子页正常 | 是否被 root 模式应用的单段通配路由按注册顺序吞噬——检查该通配路由是否已声明 `->fallback()`（见 25.3.6） |
 

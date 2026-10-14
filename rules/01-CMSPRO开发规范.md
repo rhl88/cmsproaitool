@@ -66,6 +66,8 @@
 
 * **应用开发或调整后必须进行测试**：优先采用 Laravel 框架内置测试方案，必须遵循 `laravel-testing` 测试技能（本包 `skills/laravel-testing/SKILL.md`），禁止使用 `curl.exe` + cookie 文件 + 手工抓 CSRF token 等方式进行接口测试
 
+* **【危险操作 · 清库禁令】运行测试一律用 `php artisan test`**（必然加载 `code/phpunit.xml`，将连接锁定为 `sqlite :memory:`）；**严禁 `phpunit --no-configuration`** 或任何绕过 `phpunit.xml` 的方式运行带 `RefreshDatabase`/`DatabaseMigrations` 的测试——护栏失效后 DB 连接会回退到 `.env` 真实库，其 `migrate:fresh` 将 `DROP` 全部业务表且**不可逆**。执行 `migrate:fresh`/`db:wipe`/`migrate:reset` 等破坏性命令前，**必须先只读确认当前连接库为内存库或专用测试库**（`config('database.connections.' . config('database.default') . '.database')` 应为 `:memory:` 或 `*_test`）。详见 `skills/laravel-testing/SKILL.md`「危险操作警示」与 `rules/CMSPRO-v5-应用开发常见问题.md` 第 17 条。
+
 * 违反上述规范导致的返工或质量问题，由开发者承担相应责任
 
 ### 保护范围
