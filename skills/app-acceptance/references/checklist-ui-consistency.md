@@ -23,7 +23,7 @@
 |---|--------|------|----------|
 | U5 | 固定底部按钮栏 + 内容区自适应滚动布局：`html,body{height:100%;margin:0;overflow:hidden}`；含 `box-sizing:border-box` 声明；`.layui-form{height:100%}` | [强制] | 读 form.blade.php 的 `<style>` 块核对（视图规范3.2，标注"必须遵循"） |
 | U6 | 内容区 `.layui-form > .layui-row { height: calc(100vh - 52px); overflow-y: auto; padding: 15px; }`；减数与按钮栏高度一致 | [强制] | 核对 calc 值与 `.bottom` 高度匹配（视图规范3.2） |
-| U7 | `.bottom { height: 52px; }` 不加 padding、不加 line-height；内部按钮用 `.button-container` 包装；`.layui-row` 与 `.bottom` 为 `.layui-form` 同级直接子元素 | [强制] | 读样式核对（视图规范3.2 明确禁止项） |
+| U7 | `.bottom { height: 52px; }` 不加 padding、不加 line-height；内部按钮用 `.button-container` 包装，且 `.button-container` 禁止上下 padding（如 `padding: 10px 15px` 会使按钮在 52px 按钮栏内不垂直居中；右侧间距用 `padding-right`，垂直居中用 `line-height: 52px` 或不写由行内对齐自然居中）；`.layui-row` 与 `.bottom` 为 `.layui-form` 同级直接子元素 | [强制] | 读样式核对（视图规范3.2 明确禁止项） |
 | U8 | 禁止用 `position: fixed` / `sticky` 固定按钮栏 | [强制] | Grep 视图文件：`position:\s*(fixed\|sticky)` 结合上下文判断（视图规范3.2） |
 | U9 | 表单标签不换行：`.layui-form-label { white-space: nowrap; }` 已声明 | [强制] | Grep：`white-space:\s*nowrap`（视图规范3.3） |
 | U10 | 禁止覆盖 Layui 表单默认尺寸：`.layui-form-label` 的 width（含 `width: unset`）、`.layui-input-block` 的 margin-left | [强制] | Grep：`\.layui-form-label[^}]*width` 与 `\.layui-input-block[^}]*margin-left`（视图规范3.3·7.3） |

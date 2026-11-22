@@ -638,6 +638,7 @@ laydate.render({ elem: '#date-range', range: '~' });   // range: '~' 或 range: 
 | **独立设置页**（整页滚动） | 底栏 `position: fixed; bottom:0; left:0; right:0; height:52px`，内容区 `padding-bottom:70px` | 居右 / 居中 / 居左均可（推荐居右）；见 5.9 与视图规范 3.5 |
 
 - 底栏统一 52px 高、顶部 1px 浅灰分隔线（`#e6e6e6`）、白底。
+- `.bottom` 内部按钮容器 `.button-container` **禁止加上下 `padding`**（如 `padding: 10px 15px`）——按钮栏高度固定 `52px`，上下内边距会使按钮无法垂直居中；右侧间距用 `padding-right`，垂直居中用 `line-height: 52px` 或不写由行内对齐自然居中（见视图规范 3.2）。
 - 弹窗优先使用 `layer.open` 的 `btn` 数组；自绘底栏时必须独立于滚动内容之外。
 - 验证方式为**运行时滚动实测**（滚动到顶 / 中 / 底三次目视），静态读样式不能替代。
 - 弹窗标准参照 `resources/views/admin/user/form.blade.php`。
@@ -1036,7 +1037,7 @@ $content.find('pre code').each(function(i, block) {
 - [ ] 开始/结束日期使用 Layui 范围选择单框（`range: '~'`），未使用两个独立日期框（见 5.2.3）。
 - [ ] 表格配置含 `skin: false`、完整 `page` 对象、至少一列弹性列。
 - [ ] 弹窗提示使用 `layer.msg` 内置图标（icon: 1/2/3）。
-- [ ] 表单弹窗遵循固定底部按钮栏布局（`.bottom` 无 `padding`/`line-height`，含 `.button-container`），已滚动实测按钮始终在右下角（见 5.2.5）。
+- [ ] 表单弹窗遵循固定底部按钮栏布局（`.bottom` 无 `padding`/`line-height`，含 `.button-container` 且其无上下 `padding`），已滚动实测按钮始终在右下角且垂直居中（见 5.2.5）。
 - [ ] 应用具备独立「应用设置」菜单与设置页，设置项按表单功能做 Tab 归类（见 5.9）。
 - [ ] 应用设置页「保存设置」按钮固定底部可见，内容区留出 `padding-bottom`（见 5.9）。
 - [ ] 长表单标签使用 `white-space: nowrap`，且标签文案不超过 5 个汉字（建议 4 个汉字）。
