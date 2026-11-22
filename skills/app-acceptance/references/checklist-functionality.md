@@ -99,6 +99,7 @@
 | F46 | 配置组和配置项 name 仅小写字母/数字/下划线，同应用内配置项 name 唯一；不手动添加 `app_` 前缀                               | \[强制] | 读 manifest.json config\_groups（第十四章）             |
 | F47 | select 类型配置项必须提供 `options` 字段（label/value 数组）；value 统一为字符串                              | \[强制] | 读 manifest.json（第十四章）                            |
 | F48 | 应用层 `group_code` 与 manifest `config_groups[].name` 前缀化后的 `app_{应用id}_{group_name}` 完全一致 | \[强制] | Grep 应用代码 group\_code 与 manifest 比对（第十四章注意事项第9条） |
+| F63 | 应用具备独立「应用设置」后台菜单与设置页，三件套齐备：① manifest `menus` 声明独立设置菜单，path 指向设置路由（如 `/admin/{app_id}/settings`）；② `Routes/admin.php` 存在设置页路由及设置读写接口；③ 视图 `Views/Admin/settings/index.blade.php` 存在且后台可正常访问；设置入口缺失或混入其他业务页面均须补全 | \[强制] | 读 manifest.json `menus` 核对设置菜单项及 path；Glob `Views/Admin/settings/index.blade.php`；读 Routes/admin.php 核对设置路由；后台实际访问设置页目视验证可打开。正例：CmsproSensitivewords manifest「过滤设置」菜单 → `/admin/cmspro/sensitivewords/settings`；CmsproChildrehab 应用设置页 |
 
 ## 1.8 权限体系
 

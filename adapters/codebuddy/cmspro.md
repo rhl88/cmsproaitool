@@ -47,6 +47,7 @@
 5. 文件编码：UTF-8 无 BOM。
 6. Blade：`<script type="text/html">` 块用 `@verbatim ... @endverbatim` 包裹；注释中禁止出现指令关键字；Layui 模板 `{{ }}` 用 `@{{ }}` 转义。
 7. 数据库中的应用路径字段一律存相对路径。
+8. 框架数据库结构或存量数据变更必须以 Laravel migration 落地（`database/migrations/`，幂等可重复执行，经用户确认后 `php artisan migrate --force` 验证）；禁止仅用临时脚本直接改库了事——升级包按文件变更收集，临时脚本不进版本体系，会造成运营环境数据修复遗漏（5.1.12 扩展表缺失事故根因）。临时脚本仅可作为运营环境立即修复的补充手段，且逻辑必须与对应 migration 一致。
 
 ## 技能索引（位于规则包 `{{RULES_ROOT}}/skills/`，任务命中触发条件时读取对应 SKILL.md）
 

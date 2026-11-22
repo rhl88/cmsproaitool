@@ -672,6 +672,159 @@ cd code; php artisan test app/Apps/NiurenInkblog/Tests --colors=never
 
 ***
 
+## 18. 应用恢复把应用目录清空：备份夹带只读 `.git` 对象 + 恢复「先删后建」无校验
+
+### 现象
+
+- 在「应用管理 → 备份管理」执行**完整备份**（`POST /api/admin/apps/{appId}/backups/prepare` 三步流程）成功。
+- 执行**恢复**（分步恢复 `/backups/restore-prepare` → `/restore-table` → `/restore-finish`）时：
+  - 数据库数据**恢复成功**；
+  - `app/Apps/{AppName}` 目录**被清空**，只剩一个残缺的 `.git`（只有 `objects`，无 `HEAD`/`config`/`refs`）；
+  - 接口返回 `50024`：
+    ```json
+    {"code":50024,"message":"恢复完成失败：应用目录无法清空，可能被其它进程占用，请稍后重试：E:\\...\\app/Apps/CmsproOpencode"}
+    ```
+  - 应用代码全丢 → 框架加载该应用时整体报错，**系统级故障**，且**不可逆**（数据库已按新数据覆盖）。
+
+### 根因
+
+两个缺陷叠加，缺一不可：
+
+**① 备份把 `.git/` 一起打进了包（`backupCodeFiles()`）**
+
+备份用 `RecursiveDirectoryIterator` 全量遍历应用目录，**没有排除 `.git/`**，也没读应用自带的 `.exportignore`（而升级打包 `AppInstallerService::exportPackage()` 是读的，两者行为不一致）。
+
+`git` 的对象文件（`.git/objects/**`）在 Windows 下带 **ReadOnly** 属性。证据：
+
+```
+ReadOnly, Archive  378703ba9537994c0ce6ef03f23946e2b74752   ← .git/objects/xx/xxxx
+```
+
+于是备份包 `code/` 下混入 87 个 `.git` 只读对象（`unzip -l` 可见 `code/.git/objects/...`）。
+
+**② 恢复「先删后建」，且删除不处理只读属性（`restoreCodeFiles()` + `deleteDirectoryReliably()`）**
+
+原实现第一步就是清空应用目录，走 `File::deleteDirectory()` → 内部 `@unlink()`。实测（PHP 8.3 / Windows）：
+
+| 操作 | 结果 |
+| --- | --- |
+| `@unlink()` 删**只读**文件 | **返回 `false`，文件仍在** |
+| 先 `chmod($f, 0666)` 再 `@unlink()` | 返回 `true`，删除成功 |
+| `rename()` 移动**含只读文件**的整个目录 | **成功** |
+
+因此实际过程是：**可写的代码文件全被删光，只读的 `.git/objects` 删不掉** → 重试 3 次仍残留 → 抛 `RuntimeException` 退出。此时应用目录已处于「**旧的删完了、新的还没写**」的空洞状态。
+
+> 报错文案「可能被其它进程占用」是**误导性表象**——真实原因是只读属性，与 nginx/php-cgi 占用无关。排查时若只顺着文案查进程占用，会一直查不到。
+
+### 修复方案
+
+改动**框架级服务** `app/Services/AppBackupService.php`（属保护区，需先向用户说明并获确认）：
+
+1. **`backupCodeFiles()`**：新增 `readExportIgnorePatterns()` + `isExcludedPath()`，硬性排除 `.git/`（无论 `.exportignore` 是否声明），并遵循 `.exportignore` 规则；拷贝后 `chmod 0644` 去掉继承来的只读位。
+2. **`deleteDirectoryReliably()`**：删除前先 `clearReadOnlyRecursively()` 递归清只读位，再删除 + 重试。
+3. **`restoreCodeFiles()`**：重写为「**校验 → 暂存 → 原子替换 → 失败回滚**」四步：
+   - 备份代码为空/不存在 → **直接抛错，绝不动现有目录**；
+   - 新代码先完整写入同级 `.restore_staging_*` 暂存目录；
+   - 用 `rename` 把旧目录整体移到 `.restore_rollback_*`，再把暂存目录落位（**原子**，且 Windows 下可移动只读目录）；
+   - 任一环节失败 → 把原目录 `rename` 回来，**绝不留空洞**。
+
+### 验证
+
+测试文件：`code/tests/Feature/Services/AppBackupService/AppBackupServiceCodeFilesTest.php`（9 个用例，22 断言）
+
+```bash
+php artisan test tests/Feature/Services/AppBackupService/AppBackupServiceCodeFilesTest.php
+```
+
+覆盖：备份排除 `.git/`、排除 `.exportignore` 声明路径、含只读文件目录可删、备份为空不删现有目录、可替换含只读残留的目录、失败不留空洞、**含只读 `.git` 的历史备份包也能安全恢复**、目录不存在可新建、恢复后无临时目录残留。
+
+修复前 6 个用例全红（且精确复现 `应用目录无法清空` 报错）；修复后 9 个全绿。框架全量回归 `php artisan test`：**302 passed**。
+
+### 通用经验
+
+- **备份/导出必须排除版本库与运行时垃圾**：`.git/`、`node_modules/`、`Tests/` 等一律不进备份包，且**必须与应用打包（`exportPackage`）共用同一套排除规则**，避免两处行为不一致。
+- **Windows 下「只读」是删除的隐形杀手**：`@unlink` 遇只读文件静默失败（`File::deleteDirectory` 内部就是 `@unlink`），**必须删除前先 `chmod`**。
+- **破坏性文件操作一律「先写全、再原子替换」，禁止「先删后建」**：`rename` 原子切换 + 失败回滚，是避免「半途失败 = 数据永久丢失」的唯一可靠姿势。
+- **销毁前先校验来源**：恢复/导入前先确认备份内容非空且结构完整，宁可不做，不可做一半。
+- **报错文案不等于根因**：「被其它进程占用」这类兜底文案常是误判，务必按「先看数据、不猜」原则实测复现（本例用 5 行 PHP 即证明只读才是元凶）。
+
+***
+
+## 19. 升级失败 `1406 Data too long for column 'description'`：manifest 描述扩写越过 `varchar(255)`
+
+### 现象
+
+- 在「应用管理 → 上传应用包」执行升级，接口返回：
+
+  ```
+  升级失败：SQLSTATE[22001]: String data, right truncated:
+  1406 Data too long for column 'description' at row 1
+  (SQL: update `apps` set `description` = 医疗预约管理一体化应用（…256 字…）,
+   `version` = 1.3.0, `manifest` = {…})
+  ```
+
+- 应用打包、上传、解压、迁移**全部成功**，报错只在最后一步出现。
+- 升级后系统进入**混合状态**：磁盘代码与数据库迁移已是新版本，`apps.version` / 菜单 / 权限 / 配置组仍停留在旧版本。
+
+### 根因
+
+`manifest.json` 的 `description` 被扩写到 **256 个字符**，而框架系统表 `apps.description` 是 `varchar(255)`（见 `database/migrations/2026_05_28_000000_create_system_core_tables.php`），**超限 1 个字符**。
+
+MySQL `varchar(N)` 的 N 是**字符数而非字节数**，中文一个字就算一个字符，因此「再补半句话」就足以越界，且肉眼无法察觉。
+
+写库发生在 `AppInstallerService::executeUpgrade()` 的**事务内**：
+
+```
+事务外：解压 ZIP 覆盖应用目录 → fixExtractedPaths → 重建缓存 → 重建 asset symlink → runMigrations
+事务内：backupMenusBeforeUpgrade → runInstallScript('upgrade') → updateMenus → updatePermissions
+        → registerConfigGroups → $app->update([... description ...]) ← 此处抛 1406 → rollBack
+```
+
+**两阶段非原子**是混合状态的来源：事务外的解压与迁移已经落地，事务回滚只能撤销事务内的写入，于是「代码/迁移是新版，`apps` 行、菜单、权限、配置组是旧版」。
+
+> 附带说明两个入口的差异：`AppController::upload()`（上传应用包）在应用已存在时**直接**走 `executeUpgrade()`，**没有**状态前置校验；市场升级 `AppInstallerService::upgrade()` 才会在 `status === ENABLED` 时返回 `50016 请先禁用应用再进行升级操作`。因此应用处于启用状态也能通过上传包升级，本例正是如此。
+
+### 修复方案
+
+改动落在**应用内**（`app/Apps/{AppName}/manifest.json`，白名单内），零框架改动：
+
+1. 精简 `description`，删除堆砌的特性清单，只保留一句话简介 + 关键能力关键词（本例 256 → **214 字符**）；详细特性说明迁移到应用 `doc/` 目录文档。
+2. 按框架列定义**全量复核** manifest 其余字段（`name`/`version`/`author`/`icon`、`menus[].name` 50、`config_groups[].title` 50、`config_items.tips` 255、`permissions[].name|code` 100），并特别核对 `config_groups` / `config_items` 的 `code`——它们由框架拼接前缀后落库：
+
+   ```
+   config_groups.code = "app_" + str_replace('.', '_', app_id) + "_" + 组名   → varchar(50)
+   config_items.code  = "app_" + str_replace('.', '_', app_id) + "_" + 项名   → varchar(150)
+   ```
+
+3. 提交 manifest 修复。
+
+**混合状态的收敛（人工动作）**：不要直接重传**旧 ZIP**——`executeUpgrade()` 会先解压覆盖应用目录，把第 1 步的本地修复冲掉，错误照旧。正确做法是用「应用管理 → 导出」基于**当前应用目录**重新生成 ZIP（`export()` 实时打包），再用新包走上传升级。
+
+> 注意：`installFromLocal()` 对已安装应用直接返回 `50005 应用已安装，请使用升级功能`，**不存在**「本地 manifest 重同步」入口；`AppManagerService::enableConfigGroups()` 也只在配置组一个都不存在时才注册，禁用再启用**不会**补齐缺失的配置组。所以补齐缺失菜单/权限/配置组只能靠一次成功的升级。
+
+### 验证
+
+发布前强制自检（PowerShell，字符数口径与 MySQL 一致）：
+
+```powershell
+$m = Get-Content -Raw -Encoding UTF8 manifest.json | ConvertFrom-Json
+"description = " + $m.description.Length          # 必须 <= 255，建议 <= 230
+$m.menus | ForEach-Object { $_.name.Length }      # 每项必须 <= 50
+```
+
+升级成功后复核四项指标：`apps.version` 已更新、菜单数与 manifest 声明一致、权限数一致、`config_groups` 含全部声明的组。
+
+### 通用经验
+
+- **manifest 字段的上限就是框架系统表的列宽**，写 manifest 前先查 `create_system_core_tables` 迁移，不要凭感觉估长度。
+- **超限错误只在写库瞬间暴露**，打包、上传、解压、迁移全绿也拦不住；必须在发布前用脚本按字符数自检，`description` 留 25 字符余量（≤ 230）。
+- **描述类字段只写一句话简介**，特性清单、模块说明一律进应用 `doc/` 文档——`description` 越写越长是这类事故的固定前兆。
+- **升级是非原子的**：事务外的解压与迁移无法回滚。任何写库失败都可能留下混合状态，修复后要主动核对 `apps` 行、菜单、权限、配置组四项，不能只看报错消失。
+- **修复后必须重新导出打包**，重传旧包会覆盖本地修复；这是升级类问题最容易踩的第二次坑。
+- **拼接放大的列要按拼接后长度校验**：`config_groups.code` / `config_items.code` 的实际值比 manifest 里写的长得多，`app_id` 越长余量越小。
+
+***
+
 ## 追加模板
 
 新问题追加时复制本节，填写即可：

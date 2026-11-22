@@ -35,7 +35,7 @@
 
 | # | 检查项 | 级别 | 检查方法 |
 |---|--------|------|----------|
-| S14 | 统一 `Y-m-d H:i:s`，禁止 ISO 8601（`...T...Z`、`+08:00`）输出给前端/写库 | [严重] | Grep：`toIso8601String\|ISO8601\|->toJSON\(` 排查；API 响应抽查（CMSPRO 规则第1章） |
+| S14 | 统一 `Y-m-d H:i:s`，禁止 ISO 8601（`2026-11-15T03:20:12.000000Z`、`+08:00`）输出给前端/写库 | [严重] | Grep：`toIso8601String\|ISO8601\|->toJSON\(` 排查显式调用（隐式序列化 Grep 不到，代码无命中不代表合规）；**必须逐接口实测界面渲染 API 响应 JSON 原文**（与 U51 同步执行）：正则 `/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/` 与 `/\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}/` 零命中，时间字段值匹配 `/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/`（CMSPRO 规则第1章） |
 | S15 | Controller/Service/前端禁止对模型取出的日期二次 `format()`；手动构建 JSON 响应时 Carbon 显式 `format('Y-m-d H:i:s')` | [强制] | Grep：`->format\(` 于 Controller/Service 核对场景（CMSPRO 规则第1章） |
 | S16 | 第三方 ISO 8601 日期写库前解析（`Carbon::parse(...)->format('Y-m-d H:i:s')`），禁止直接赋值模型日期字段（MySQL Invalid datetime 异常） | [强制] | Grep：`paid_at\|success_time` 等外部日期字段赋值处核对（CMSPRO 规则第1章） |
 

@@ -92,6 +92,8 @@
 
 **应用调整前必须先阅读目标应用 `app/Apps/{AppName}/doc/` 下的文档**，理解其功能结构、业务逻辑、扩展点和集成方式，禁止未读文档直接动手修改；修改后同步检查该应用 `doc/` 文档是否需要更新。
 
+> **读取大文档的正确方式（强制）**：`rules/CmsPro-v5-应用开发文档.md` 约 31 万 tokens，**超出单次上下文容量**，一次性通读既不可能也会淹没关键信息。该文档开头设有**目录**，含各章锚点链接、tokens 体量标注与「何时读本章」说明——**必须先读目录定位章节，再分段读取目标章节**；标注「大章」的章节需进一步拆分读取。同理，`rules/CMSPRO-UI开发规范.md`（约 6.7 万 tokens）与 `rules/应用视图规范.md`（约 5.7 万 tokens）也应在读取前先查看其顶部目录。
+
 ***
 
 ## 4. 关键硬性规范摘要（详见 `rules/01-CMSPRO开发规范.md`）
@@ -107,6 +109,8 @@
 5. **文件编码**：所有代码与模板文件必须以「UTF-8 无 BOM」保存。
 6. **Blade 模板**：`<script type="text/html">` 块必须用 `@verbatim ... @endverbatim` 包裹；Blade 注释中禁止出现 `@verbatim` 等指令关键字；普通 `<script>` 中 Layui 模板的 `{{ }}` 需用 `@{{ }}` 转义。
 7. **路径存储**：数据库中的应用路径字段一律存**相对路径**（如 `app/Apps/{AppName}`），禁止绝对路径。
+8. **数据库变更落地**：框架数据库结构或存量数据变更必须以 Laravel migration 落地（`database/migrations/`，幂等可重复执行，经用户确认后 `php artisan migrate --force` 验证）；禁止仅用临时脚本直接改库了事——升级包按文件变更收集，migration 是文件、会被收集分发，临时脚本不进版本体系，会造成运营环境数据修复遗漏（5.1.12 扩展表缺失事故根因）。临时脚本仅可作为运营环境立即修复的补充手段，且逻辑必须与对应 migration 一致。
+9. **manifest 字段长度对齐系统表列宽**：`manifest.json` 各字段原样写入框架系统表，**列宽即上限**（`apps.description` 255、`apps.name` 100、`apps.version` 20、`admin_menus.name` 50、`config_groups.name` 50、`config_items.tips` 255、`admin_permissions.code` 100）；MySQL `varchar(N)` 按**字符**计数，中文一个字算一个字符。超限不会在打包/上传阶段暴露，只在写库瞬间抛 `1406 Data too long`；升级场景因 `executeUpgrade()` 两阶段非原子，会留下「代码与迁移已是新版本、`apps` 记录/菜单/权限/配置组仍是旧版本」的混合状态，且重传旧包会覆盖本地修复。`config_groups` / `config_items` 的 `code` 必须按框架拼接前缀后的总长度校验。发布前按字符数自检，`description` 建议 ≤230，详细特性说明写进应用 `doc/` 目录。完整对照见 `rules/CmsPro-v5-应用开发文档.md` 第三章「字段长度上限」，事故案例见 `rules/CMSPRO-v5-应用开发常见问题.md` 第 19 章。
 
 ***
 

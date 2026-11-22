@@ -5,6 +5,42 @@
 
 ***
 
+## 目录
+
+> **读取指引（强制）**：本文档约 31 万 tokens，**超出单次上下文容量，禁止一次性通读**。请先按下方目录定位所需章节，再分段读取；「体量」列为该章估算 tokens，标 **大章** 者仍需二次拆分读取。
+
+| 章节 | 体量 | 内容（何时读本章） |
+| --- | --- | --- |
+| [一、概述](#一概述) | 1.1k | 应用系统定位、八项隔离特性、单向依赖原则 |
+| [二、快速开始](#二快速开始) | 3.4k | 创建应用目录、最小可运行结构 |
+| [三、manifest.json 规范](#三manifestjson-规范) | 5.9k | 应用唯一标识与声明文件完整字段 |
+| [应用命名规范](#应用命名规范) | 6.9k | app_id 强制格式 `开发者标识.应用标识` 与目录命名 |
+| [四、ServiceProvider 开发](#四serviceprovider-开发) | 7.1k | 运行时入口：注册路由 / 视图 / 配置 |
+| [五、路由开发](#五路由开发) | 8.6k | Routes 目录、路由注册与命名 |
+| [六、视图开发](#六视图开发) | 23.5k **大章** | 视图文件组织、命名空间访问、表单两种实现模式 |
+| [七、数据库迁移](#七数据库迁移) | 14.6k | 表前缀 `app_{app_id}_`、迁移文件命名与写法 |
+| [八、敏感数据加密存储规范](#八敏感数据加密存储规范) | 3.4k | `APP_KEY` 与加密数据强绑定、跨站迁移方案 |
+| [十、模型开发](#十模型开发) | 0.8k | 模型模板与日期格式化配置 |
+| [十一、钩子系统](#十一钩子系统) | 16.4k **大章** | Action / Filter 钩子类型与注册约定 |
+| [十二、Install 脚本](#十二install-脚本) | 16.9k **大章** | 安装 / 卸载 / 升级时的自定义逻辑 |
+| [十三、菜单声明](#十三菜单声明) | 18.0k **大章** | manifest 菜单声明、打开方式与描述字段 |
+| [十四、配置声明](#十四配置声明) | 10.3k | `config_groups` 配置组与配置项注册 |
+| [十四A、后台设置页面开发](#十四a后台设置页面开发) | 18.4k **大章** | 独立设置页面（`config_groups` 能力之外） |
+| [十五、权限声明](#十五权限声明) | 4.8k | 权限对象格式声明与权限码 |
+| [十五A、用户扩展字段](#十五a用户扩展字段) | 10.2k | 为后台 / 前台用户动态添加自定义字段 |
+| [十六、应用打包](#十六应用打包) | 4.0k | 打包 zip 结构与 `.exportignore` |
+| [十七、应用生命周期](#十七应用生命周期) | 0.4k | 安装 → INSTALLED → 启用 状态流转 |
+| [十八、错误码](#十八错误码) | 1.0k | 安装 / 升级错误码对照表 |
+| [十九、完整示例：博客应用](#十九完整示例博客应用) | 9.7k | 端到端完整示例 |
+| [二十、注意事项](#二十注意事项) | 7.2k | 硬性禁忌与红线汇总 |
+| [二十一、应用文档规范](#二十一应用文档规范) | 2.6k | `doc/` 目录三类文档交付要求 |
+| [二十二、用户端扩展](#二十二用户端扩展) | 31.8k **大章** | 用户端 `/user/` 终端与后台的差异 |
+| [二十三、前端终端（Home）开发](#二十三前端终端home开发) | 20.6k **大章** | `home` 终端与官网前端应用 |
+| [二十四、应用域名绑定](#二十四应用域名绑定) | 43.3k **大章** | 子域名 / 路径前缀两种访问模式 |
+| [二十五、应用故障防护](#二十五应用故障防护) | 9.1k | 分层防护分工与故障兜底 |
+
+***
+
 ## 一、概述
 
 CmsPro 应用系统允许开发者创建独立的功能插件，通过标准化的安装/卸载流程集成到 CmsPro 系统中。每个应用在隔离目录中运行，支持完全无污染的安装与卸载。
@@ -183,6 +219,48 @@ class ServiceProvider extends BaseServiceProvider
 | permissions    | array  | 否  | 声明的权限列表，支持对象格式（推荐）或字符串格式（兼容）                 |
 | home\_routes   | object | 否  | 前台路由占用声明，键为路由路径，值为路由中文名称。用于安装/启用时检测路由冲突       |
 | runtime\_files | array  | 否  | 声明的运行时技术文件目录及清理策略（豁免附件规范的目录），详见第六章【运行时文件存储规范（豁免）】 |
+
+### 字段长度上限（硬性规范）
+
+`manifest.json` 的字段最终会原样写入框架系统表，**列宽即上限**。MySQL `varchar(N)` 的 N 是**字符数而非字节数，中文一个字算一个字符**，因此描述类字段极易在「再补一句话」时越界一两个字符。
+
+| manifest 字段 | 落地表.列 | 上限（字符） |
+| --- | --- | --- |
+| `id` | `apps.app_id` | 50 |
+| `name` | `apps.name` | 100 |
+| `description` | `apps.description` | **255** |
+| `version` | `apps.version` | 20 |
+| `author` | `apps.author` | 100 |
+| `icon` | `apps.icon` | 255 |
+| `menus[].name`、`user_menus[].name`、`home_menus[].name` | `admin_menus.name` | **50** |
+| `menus[].icon` | `admin_menus.icon` | 100 |
+| `menus[].path` | `admin_menus.path` | 255 |
+| `config_groups[].title` | `config_groups.name` | **50** |
+| `config_groups[].items[].title` | `config_items.name` | 100 |
+| `config_groups[].items[].tips` | `config_items.tips` | **255** |
+| `permissions[].name` | `admin_permissions.name` | 100 |
+| `permissions[].code` | `admin_permissions.code` | 100 |
+
+**两处易被忽略的「拼接放大」**：`config_groups` 与 `config_items` 的 `code` 不是 manifest 里写的短名，而是框架拼上前缀后落库的：
+
+```
+config_groups.code = "app_" + str_replace('.', '_', app_id) + "_" + (组的 name，缺省取 title)   → varchar(50)
+config_items.code  = "app_" + str_replace('.', '_', app_id) + "_" + 配置项的 name              → varchar(150)
+```
+
+校验这两列必须**按拼接后的总长度**算。`app_id` 越长、组名/项名越长，剩余余量越小。
+
+**关键：超限不会在打包或上传阶段暴露，只在写库瞬间抛 `1406 Data too long`。** 升级场景尤其危险，详见 [CMSPRO-v5-应用开发常见问题.md](./CMSPRO-v5-应用开发常见问题.md) 第 19 章。
+
+**发布前强制自检**（PowerShell，字符数口径与 MySQL 一致）：
+
+```powershell
+$m = Get-Content -Raw -Encoding UTF8 manifest.json | ConvertFrom-Json
+"description = " + $m.description.Length          # 必须 <= 255，建议 <= 230
+$m.menus | ForEach-Object { $_.name.Length }      # 每项必须 <= 50
+```
+
+> `description` 建议控制在 **230 字符以内**留出余量，后续版本追加特性描述时不会踩线。详细特性说明一律写进应用 `doc/` 目录文档，不要往 `description` 里堆。
 
 ### 版本约束格式
 
@@ -4155,6 +4233,7 @@ Route::delete('/posts/{id}', [PostController::class, 'destroy']);
 24. **菜单目录不声明 path 且 code 全局唯一（硬性规范）**：`menus` / `user_menus` 中含 `children` 的目录（顶级分组菜单）不得声明 `path` 字段，禁止写 `"path": "/"`；目录（父级）的 `code` 不得与任何子菜单的 `code` 相同，同一 `menus` 结构内 code 必须全局唯一。`home_menus` 为扁平结构、无目录层级，每个菜单项均为叶子导航，必须声明 `path`。详见第十三章「菜单声明」
 25. **视图名与磁盘路径大小写必须逐字符一致（硬性规范）**：Windows 文件系统大小写不敏感、Linux 敏感。视图名与目录实名大小写错位时本地渲染正常，导出到 Linux 主机后报 `InvalidArgumentException: View [...] not found`（500），且只炸被错位的那几个页面，本地无法复现。视图目录名端层级统一 PascalCase（`Admin`/`User`/`Home`）、功能模块层级统一小写复数（`posts`/`comments`），禁止同一目录下混用大小写风格；纠正时改目录名对齐多数派，不要改代码迁就离群目录；Windows 下纯大小写重命名须两步（先改临时名再改目标名）。视图由 `FileViewFinder` 解析、不走 PSR-4 自动加载，故第 9 条的目录名规则查不出此问题，上线前须用大小写敏感的全量比对脚本核对**视图名与 PSR-4 类名两层**。详见第六章「视图路径规范」与 [CMSPRO-v5-应用开发常见问题.md](./CMSPRO-v5-应用开发常见问题.md) 第 16 章
 26. **视图按功能模块分文件夹，列表页与表单页分离（新应用强制）**：`Views/{Admin|User|Home}/` 下禁止平铺 Blade 文件，每个功能模块（通常对应一个控制器）建立独立子目录，命名为**小写复数**、多词用**连字符**（`posts/`、`open-types/`、`journal-categories/`）；目录内列表页固定 `index.blade.php`、表单页固定 `form.blade.php`，禁止 `posts.blade.php`、`post_form.blade.php` 这类带模块名的扁平命名。`form.blade.php` 有两种落地模式——模式 A 完整独立页面 + `layer.open(type: 2)` iframe 加载（需 `create()`/`edit()` 路由，适用复杂表单），模式 B 隐藏容器片段 + `@include` 注入 + `layer.open(type: 1)` DOM 加载（无额外路由，适用简单弹窗表单）——同一应用内保持一致。存量应用不强制迁移。参考实现：模式 A 见 `app/Apps/CmsproDemo/Views/Admin/projects/`，模式 B 见 `app/Apps/NiurenInkblog/Views/Admin/`。详见第六章「视图目录组织规范」与「表单页的两种实现模式」
+27. **manifest 字段长度必须对齐框架系统表列宽（硬性规范）**：`manifest.json` 各字段最终原样写入 `apps` / `admin_menus` / `config_groups` / `config_items` / `admin_permissions`，**列宽即上限**（`description` 255、`menus[].name` 50、`config_items.tips` 255 等，完整对照见第三章「字段长度上限」）。MySQL `varchar(N)` 按**字符**计数，中文一个字算一个字符，扩写描述时极易越界一两个字符。超限不会在打包或上传阶段暴露，只在写库瞬间抛 `1406 Data too long`；**升级场景更危险**——`executeUpgrade()` 先在事务外解压覆盖应用目录并执行迁移，再在事务内写 `apps` 行，一旦 `description` 超长导致事务回滚，就会留下「代码与迁移已是新版本、`apps` 记录/菜单/权限/配置组仍是旧版本」的混合状态，且重新上传旧包会再次覆盖掉本地修复。校验 `config_groups` / `config_items` 时必须按框架拼接前缀后的总长度算。`description` 建议留余量控制在 230 字符以内，详细特性说明一律写进应用 `doc/` 目录。详见第三章「字段长度上限」与 [CMSPRO-v5-应用开发常见问题.md](./CMSPRO-v5-应用开发常见问题.md) 第 19 章
 
 ***
 

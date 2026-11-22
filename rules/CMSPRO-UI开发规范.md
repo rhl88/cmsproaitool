@@ -1,7 +1,7 @@
 # CMSPRO UI 开发规范
 
-> **版本**：v1.4.0
-> **更新日期**：2026-08-14
+> **版本**：v1.5.0
+> **更新日期**：2026-11-16
 > **适用范围**：CmsPro v5.0.0+ 后台管理、用户中心、前台展示及所有应用（`app/Apps/{AppName}/`）的视图开发
 > **文档定位**：本规范是 CMSPRO 产品界面开发的强制性标准，用于统一视觉风格、规范图标使用、消除"AI 味"界面，确保产品界面的专业性与一致性。所有视图开发、代码审查、质量验收均须以此为准。
 
@@ -485,10 +485,17 @@ font-family: Helvetica Neue, Helvetica, PingFang SC, Tahoma, Arial, sans-serif;
 
 | 尺寸 | 类名 | 用途 |
 |------|------|------|
-| 大 | `layui-btn-lg` | 页面级主操作 |
-| 默认 | `layui-btn` | 常规 |
-| 小 | `layui-btn-sm` | 表格工具栏、行内操作 |
-| 超小 | `layui-btn-xs` | 表格行内紧凑操作 |
+| 大 | `layui-btn-lg` | 后台管理页**禁用**（见下方约束） |
+| 默认 | `layui-btn` | 设置页保存等页面级主操作 |
+| 小 | `layui-btn-sm` | 列表工具栏、表单底部操作栏 |
+| 超小 | `layui-btn-xs` | 表格行内操作列 |
+
+**后台管理页尺寸约束（强制）**：
+
+1. **列表工具栏按钮**（新增、批量导入、导出、检查更新、立即同步等）统一 `layui-btn-sm`，**禁止** `layui-btn-lg` 或默认尺寸。反例：`CmsproSensitivewords Views/Admin/words/index.blade.php` 的「新增词条 / 批量导入」；正例：同应用 `Views/Admin/library/index.blade.php` 的「检查更新 / 立即同步」。
+2. **表格行内操作列**统一 `layui-btn-xs`，且**不带图标**（纯文字「编辑」「删除」），与 `CmsproSensitivewords Views/Admin/words/index.blade.php` 操作列一致。
+3. **搜索区查询/重置**使用 `layui-btn-sm` 或项目既有的 `layui-btn-md`，禁止 `layui-btn-lg`。
+4. 同一操作区内按钮尺寸必须一致，不允许混用。
 
 #### 5.1.3 规范示例
 
@@ -507,12 +514,8 @@ font-family: Helvetica Neue, Helvetica, PingFang SC, Tahoma, Arial, sans-serif;
 </button>
 
 <!-- 行内操作 -->
-<a class="layui-btn layui-btn-xs" lay-event="edit" data-permission="admin.role.update">
-    <i class="fa fa-edit"></i> 编辑
-</a>
-<a class="layui-btn layui-btn-xs layui-btn-danger" lay-event="delete" data-permission="admin.role.destroy">
-    <i class="fa fa-trash"></i> 删除
-</a>
+<a class="layui-btn layui-btn-xs" lay-event="edit" data-permission="admin.role.update">编辑</a>
+<a class="layui-btn layui-btn-xs layui-btn-danger" lay-event="delete" data-permission="admin.role.destroy">删除</a>
 ```
 
 #### 5.1.4 状态与交互
@@ -544,7 +547,7 @@ font-family: Helvetica Neue, Helvetica, PingFang SC, Tahoma, Arial, sans-serif;
 
 #### 5.2.2 表单规范
 
-1. **标签**：使用 `layui-form-label`，长标签通过 `white-space: nowrap` 保持单行（见视图规范 3.3 节）。
+1. **标签**：使用 `layui-form-label`，文案控制在 **5 个汉字以内（建议 4 个汉字）**——label 内容区固定 80px，超出后最后一个汉字换行掉行；确需补充说明放字段下方辅助文字或 `placeholder`。样式层长标签通过 `white-space: nowrap` 保持单行兜底（见视图规范 3.3 节）。
 2. **必填校验**：使用 `lay-verify="required"`，禁止用 emoji 或星号以外的自定义标记。
 3. **占位符**：统一格式"请输入/请选择 + 字段名"。
 4. **禁用覆盖**：**禁止覆盖** Layui 表单组件的默认尺寸样式（`.layui-form-label` 的 `width`、`.layui-input-block` 的 `margin-left`），否则会导致 select 下拉面板定位偏移。
@@ -560,7 +563,84 @@ font-family: Helvetica Neue, Helvetica, PingFang SC, Tahoma, Arial, sans-serif;
 | 单选 | `layui-form-radio` | 单选组 |
 | 复选 | `layui-form-checkbox` | 复选组 |
 | 开关 | `layui-form-switch` | 布尔开关 |
-| 日期 | `laydate` | 日期选择 |
+| 日期 | `laydate` | 单日期；**区间必须用范围选择**（见下方说明） |
+
+**控件渲染（强制）**：下拉框、单选、复选、开关、单行文本、文件选择等所有表单控件必须由 Layui 渲染，且渲染必须成功。
+
+- 页面初始化后必须调用 `form.render()`（或按类型 `form.render('select')` / `form.render('radio')` 等）；异步插入的控件需在插入后重新 `form.render()`。
+- 禁止用原生 `<select>`、原生 `<input type="radio">`、裸 `<input type="file">` 直接暴露在页面上而不经 Layui 渲染。
+- **必须运行时目视确认**：下拉框有 Layui 箭头与面板、单选/复选为 Layui 样式、文件选择有「选择文件」按钮样式。静态读代码判断「写了 `form.render()`」不能替代目视。
+
+**日期区间（强制）**：需要「开始日期—结束日期」时，必须使用 Layui 日期范围选择单框，禁止放两个独立日期框。
+
+```html
+<div class="layui-inline">
+    <div class="layui-input-inline" style="width: 220px;">
+        <input type="text" name="date_range" id="date-range" placeholder="开始日期 - 结束日期" class="layui-input" autocomplete="off">
+    </div>
+</div>
+```
+
+```javascript
+laydate.render({ elem: '#date-range', range: '~' });   // range: '~' 或 range: true
+```
+
+- 提交值为「开始 + 分隔符 + 结束」，后端按分隔符拆分两个字段。
+- 禁止对 `start_date`、`end_date` 两个独立输入框各 `laydate.render()` 一次（反例：`CmsproSensitivewords Views/Admin/hit-logs/index.blade.php`）。
+
+#### 5.2.4 列表页搜索区（控件直接平铺，强制）
+
+列表页搜索区**必须控件直接平铺**，即 `div.layui-inline > div.layui-input-inline > 控件`，**不得出现 `layui-form-label`**（「表单名 + 表单」形态会让每项宽度翻倍，搜索区被迫折成多行）。
+
+```html
+<form class="layui-form" action="">
+    <div class="layui-inline">
+        <div class="layui-input-inline">
+            <input type="text" name="keyword" placeholder="商品名称" class="layui-input" autocomplete="off">
+        </div>
+    </div>
+    <div class="layui-inline">
+        <div class="layui-input-inline">
+            <select name="status">
+                <option value="">全部状态</option>
+                <option value="1">上架</option>
+                <option value="0">下架</option>
+            </select>
+        </div>
+    </div>
+    <div class="layui-inline">
+        <div class="layui-input-inline" style="width: 220px;">
+            <input type="text" name="date_range" id="date-range" placeholder="开始日期 - 结束日期" class="layui-input" autocomplete="off">
+        </div>
+    </div>
+    <div class="layui-inline">
+        <button class="layui-btn layui-btn-sm" lay-submit lay-filter="query">
+            <i class="layui-icon layui-icon-search"></i> 查询
+        </button>
+        <button type="reset" class="layui-btn layui-btn-sm layui-btn-primary">
+            <i class="layui-icon layui-icon-refresh"></i> 重置
+        </button>
+    </div>
+</form>
+```
+
+- 字段含义由 `placeholder` 或下拉框首个「全部 XXX」选项表达，不靠左侧标签文字。
+- 查询 / 重置按钮与筛选控件同排，不单独占行。
+- 正例：`CmsproPointshop Views/Admin/goods/index.blade.php`（商品名称输入框 + 分类 / 商品类型 / 价格类型 / 状态四个下拉 + 按钮同排，全程无 `layui-form-label`）。
+
+#### 5.2.5 表单固定操作栏（强制）
+
+表单类页面的提交 / 清空 / 关闭 / 取消按钮必须**始终可见、不随内容滚动**，按承载形态分两种实现，禁止混用：
+
+| 形态 | 实现方式 | 关键点 |
+|------|---------|--------|
+| **iframe 弹窗表单**（`layer.open(type: 2)` 或片段注入） | 内容区自身滚动：`.layui-form{height:100%}` + 内容区 `height:calc(100vh - 52px); overflow-y:auto` + 底栏 `.bottom{height:52px}` | **不使用** `position: fixed`；高度减数必须与底栏高度一致（见视图规范 3.2） |
+| **独立设置页**（整页滚动） | 底栏 `position: fixed; bottom:0; left:0; right:0; height:52px`，内容区 `padding-bottom:70px` | 居右 / 居中 / 居左均可（推荐居右）；见 5.9 与视图规范 3.5 |
+
+- 底栏统一 52px 高、顶部 1px 浅灰分隔线（`#e6e6e6`）、白底。
+- 弹窗优先使用 `layer.open` 的 `btn` 数组；自绘底栏时必须独立于滚动内容之外。
+- 验证方式为**运行时滚动实测**（滚动到顶 / 中 / 底三次目视），静态读样式不能替代。
+- 弹窗标准参照 `resources/views/admin/user/form.blade.php`。
 
 ### 5.3 卡片（Card）
 
@@ -613,7 +693,7 @@ table.render({
 2. **`skin: false`**：统一 `th`/`td` 盒模型，防止对齐偏差。
 3. **完整 `page` 配置**：使用完整配置对象，避免 `page: true` 简写。
 4. **状态列**：使用 `layui-badge` 展示状态，禁止用 emoji。
-5. **操作列**：使用 `layui-btn-xs` 按钮 + 图标，固定右侧。
+5. **操作列**：使用 `layui-btn-xs` 按钮纯文字（不带图标），固定右侧。
 6. **权限控制**：操作按钮添加 `data-permission` 属性，实现前端权限隐藏。
 7. **行内操作无感知更新**：状态开关、设为默认等仅影响当前行的操作，成功后**禁止整表 `reload`**（会导致滚动位置跳到顶部），应使用 `table.updateRow` 单行更新；失败时回滚界面状态。详见《应用视图规范》2.3 节。
 
@@ -728,6 +808,45 @@ form.on('switch(modelStatus)', function(obj) {
 - 菜单图标统一使用 FontAwesome（`fa fa-xxx`），与菜单文字对齐。
 - 菜单图标尺寸 16px，颜色继承菜单文字色。
 - **禁止**用 emoji 作为菜单图标。
+
+### 5.9 应用设置页（Application Settings）
+
+**存在性（强制）**：每个应用必须具备独立「应用设置」菜单与设置页，不得把配置散落在业务列表页或依赖系统全局设置页代管。
+
+**Tab 归类（强制）**：设置项较多时，按**表单功能**分组为 Layui Tab（`layui-tab` / `layui-tab-title` / `layui-tab-item`），单页平铺十几个以上字段视为不合规。
+
+- 同步 / 表单类设置（如基础信息、展示配置、功能开关）各占一个 Tab，Tab 标题用业务语义命名（如「站点基础设置」「首页展示设置」「功能开关」）。
+- 两种保存组织方式均合规：① 每个 Tab 一个独立 `<form>` + 独立保存按钮；② 整个设置页一个 `<form>`，所有 Tab 共用底部唯一保存栏（推荐，避免重复字段收集）。
+- 正例：`CmsproChildrehab Views/Admin/settings/index.blade.php`（按功能 5 个 Tab）；`CmsproSensitivewords Views/Admin/settings/index.blade.php`（4 个 Tab + 统一保存栏）。
+
+**保存栏固定底部（强制）**：设置页整页滚动场景下，「保存设置」按钮必须始终固定在底部可见位置（居右 / 居中 / 居左均可，推荐居右）。
+
+```css
+/* 底部固定保存栏：整页滚动场景允许 position: fixed（与弹窗场景的 U54 方案不同） */
+.bottom-bar {
+    position: fixed; bottom: 0; left: 0; right: 0;
+    height: 52px; background: #fff; border-top: 1px solid #e6e6e6;
+    text-align: right; z-index: 999;
+}
+.bottom-bar .layui-btn { min-width: 120px; margin-top: 9px; margin-right: 15px; }
+/* 内容区底部留白，避免最后一行被固定保存栏遮挡 */
+.settings-wrap { padding-bottom: 70px; }
+```
+
+```html
+<div class="settings-wrap">
+    <!-- 设置表单与 Tab 内容 -->
+</div>
+<div class="bottom-bar">
+    <button type="button" class="layui-btn" lay-submit lay-filter="submitForm" data-permission="{appId}.setting.manage">
+        <i class="layui-icon layui-icon-ok"></i> 保存设置
+    </button>
+</div>
+```
+
+- 每个 Tab 独立保存时，每个 Tab 的按钮栏同样必须保持底部可见，不得随 Tab 内容滚走。
+- **取值陷阱**：按钮移出 `<form>` 后，`lay-submit` 回调里的 `data.field` 收集不到表单字段，必须按字段名直接读取输入值（参考 `NiurenYiyuan Views/Admin/settings/index.blade.php`）。
+- 正例：`NiurenYiyuan Views/Admin/settings/index.blade.php`。
 
 ***
 
@@ -909,11 +1028,18 @@ $content.find('pre code').each(function(i, block) {
 
 #### 组件规范
 - [ ] 按钮使用 `layui-btn` 系列类名，尺寸语义正确。
+- [ ] 列表工具栏按钮为 `layui-btn-sm`，未使用 `layui-btn-lg` 或默认尺寸（见 5.1.2）。
+- [ ] 表格行内操作列按钮为 `layui-btn-xs` 且不带图标（纯文字「编辑」「删除」）。
 - [ ] 表单使用 `layui-form` 结构，未覆盖 `.layui-form-label` 的 `width` 和 `.layui-input-block` 的 `margin-left`。
+- [ ] 表单控件（下拉、单选、复选、开关、单行文本、文件选择）均由 Layui 渲染成功，已运行时目视确认（见 5.2.3）。
+- [ ] 列表页搜索区为控件直接平铺（`layui-inline > layui-input-inline`），无 `layui-form-label`，查询/重置与筛选控件同排（见 5.2.4）。
+- [ ] 开始/结束日期使用 Layui 范围选择单框（`range: '~'`），未使用两个独立日期框（见 5.2.3）。
 - [ ] 表格配置含 `skin: false`、完整 `page` 对象、至少一列弹性列。
 - [ ] 弹窗提示使用 `layer.msg` 内置图标（icon: 1/2/3）。
-- [ ] 表单弹窗遵循固定底部按钮栏布局（`.bottom` 无 `padding`/`line-height`，含 `.button-container`）。
-- [ ] 长表单标签使用 `white-space: nowrap`。
+- [ ] 表单弹窗遵循固定底部按钮栏布局（`.bottom` 无 `padding`/`line-height`，含 `.button-container`），已滚动实测按钮始终在右下角（见 5.2.5）。
+- [ ] 应用具备独立「应用设置」菜单与设置页，设置项按表单功能做 Tab 归类（见 5.9）。
+- [ ] 应用设置页「保存设置」按钮固定底部可见，内容区留出 `padding-bottom`（见 5.9）。
+- [ ] 长表单标签使用 `white-space: nowrap`，且标签文案不超过 5 个汉字（建议 4 个汉字）。
 
 #### 本地化规范
 - [ ] 页面中不存在外部 CDN/远程资源引用。
