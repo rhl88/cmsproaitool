@@ -48,9 +48,11 @@
 6. Blade：`<script type="text/html">` 块用 `@verbatim ... @endverbatim` 包裹；注释中禁止出现指令关键字；Layui 模板 `{{ }}` 用 `@{{ }}` 转义。
 7. 数据库中的应用路径字段一律存相对路径。
 8. 框架数据库结构或存量数据变更必须以 Laravel migration 落地（`database/migrations/`，幂等可重复执行，经用户确认后 `php artisan migrate --force` 验证）；禁止仅用临时脚本直接改库了事——升级包按文件变更收集，临时脚本不进版本体系，会造成运营环境数据修复遗漏（5.1.12 扩展表缺失事故根因）。临时脚本仅可作为运营环境立即修复的补充手段，且逻辑必须与对应 migration 一致。
-9. manifest 字段长度必须对齐框架系统表列宽（`apps.description` 255、`admin_menus.name` 50、`config_items.tips` 255 等）；MySQL `varchar(N)` 按**字符**计数，中文一个字算一个。超限不会在打包/上传阶段暴露，只在写库瞬间报 `1406 Data too long`；升级还会因两阶段非原子留下「代码与迁移已新、`apps`/菜单/权限/配置组仍旧」的混合状态，重传旧包会覆盖本地修复。发布前按字符数自检，`description` 建议 ≤230。完整对照见 `{{RULES_ROOT}}/rules/CmsPro-v5-应用开发文档.md` 第三章「字段长度上限」，案例见 `{{RULES_ROOT}}/rules/CMSPRO-v5-应用开发常见问题.md` 第 19 章。
-10. 表单标签文案控制在 5 个汉字以内（建议 4 个汉字）：`.layui-form-label` 内容区固定 80px，正文 14px 下约容纳 5 个汉字，第 6 个汉字必换行掉到第二行，影响 UI 渲染。文案精简为第一道防线（如「启用短信通知」→「短信通知」、「预约提交模板」→「提交模板」），补充说明放字段下方辅助文字（`layui-form-mid layui-word-aux`）或 `placeholder`；`white-space: nowrap` 仅为样式兜底。详见 `{{RULES_ROOT}}/rules/应用视图规范.md` 3.3 节。
-11. 表单类功能（新增/编辑/导入/配置等）一律以 `layer.open` 弹窗打开，禁止 `<a href>` / `location.href` 直接跳转表单整页——跳转后需浏览器返回，列表搜索条件、分页、滚动位置全部丢失，交互繁琐；弹窗交互闭环（关闭取消或保存提交）。弹窗尺寸优先大面积 `area: ['96%', '96%']`，简单小表单可用固定尺寸，但必须显式指定 `area`。详见 `{{RULES_ROOT}}/rules/应用视图规范.md` 第三章。
+9. 完成即提交：每个需求/修复完成且测试通过后，须立即在对应仓库执行 git 提交（应用改动在应用目录内提交，框架改动在 code 目录提交），禁止跨需求积压未提交改动；新建文件用 `git add` 加入具体路径；每次提交聚焦单一需求保持原子性；push 仍须用户确认后方可执行。
+10. manifest 字段长度必须对齐框架系统表列宽（`apps.description` 255、`admin_menus.name` 50、`config_items.tips` 255 等）；MySQL `varchar(N)` 按**字符**计数，中文一个字算一个。超限不会在打包/上传阶段暴露，只在写库瞬间报 `1406 Data too long`；升级还会因两阶段非原子留下「代码与迁移已新、`apps`/菜单/权限/配置组仍旧」的混合状态，重传旧包会覆盖本地修复。发布前按字符数自检，`description` 建议 ≤230。完整对照见 `{{RULES_ROOT}}/rules/CmsPro-v5-应用开发文档.md` 第三章「字段长度上限」，案例见 `{{RULES_ROOT}}/rules/CMSPRO-v5-应用开发常见问题.md` 第 19 章。
+11. 表单标签文案控制在 5 个汉字以内（建议 4 个汉字）：`.layui-form-label` 内容区固定 80px，正文 14px 下约容纳 5 个汉字，第 6 个汉字必换行掉到第二行，影响 UI 渲染。文案精简为第一道防线（如「启用短信通知」→「短信通知」、「预约提交模板」→「提交模板」），补充说明放字段下方辅助文字（`layui-form-mid layui-word-aux`）或 `placeholder`；`white-space: nowrap` 仅为样式兜底。详见 `{{RULES_ROOT}}/rules/应用视图规范.md` 3.3 节。
+12. 表单类功能（新增/编辑/导入/配置等）一律以 `layer.open` 弹窗打开，禁止 `<a href>` / `location.href` 直接跳转表单整页——跳转后需浏览器返回，列表搜索条件、分页、滚动位置全部丢失，交互繁琐；弹窗交互闭环（关闭取消或保存提交）。弹窗尺寸优先大面积 `area: ['96%', '96%']`，简单小表单可用固定尺寸，但必须显式指定 `area`。详见 `{{RULES_ROOT}}/rules/应用视图规范.md` 第三章。
+13. 禁止裸跑长流程全量测试直到超时被强杀：曾发生 `php artisan test app/Apps/{AppName}/Tests` 超时被 `SIGTERM` 强杀后，`code/vendor` 被按字母序递归删除至一半（`autoload.php` 等丢失），项目不可引导；验证改动优先分文件/分组运行（`php artisan test <单文件>`、`--filter`），给足超时避免进程中断。`vendor` 被破坏时只能用 `cd code && composer install` 恢复（git 无法还原），恢复前不运行任何 PHP/测试命令。详见 `{{RULES_ROOT}}/rules/CMSPRO-v5-应用开发常见问题.md` 第 20 章（事故删除触发点未最终定位，勿杜撰根因）。
 
 ## 技能索引（位于规则包 `{{RULES_ROOT}}/skills/`，任务命中触发条件时读取对应 SKILL.md）
 

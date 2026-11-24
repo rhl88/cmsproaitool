@@ -104,6 +104,7 @@
    - 应用目录（`app/Apps/{AppName}/`，`Versionmgr` 除外）有独立 `.git` 时，在**应用目录内**提交；`git add` 只添加本次修改涉及的具体文件，禁止 `git add -A` / `git add .`。
    - 框架级调整在框架主仓库（`code` 目录）提交；双远程同步推送，禁止只推单边。
    - 提交信息遵循 `type(scope): subject` 中文格式（如 `feat(demo): 新增项目标签筛选功能`），聚焦"为什么改"。
+   - **完成即提交**：每个需求/修复完成且测试通过后，须立即在对应仓库执行 git 提交，禁止跨需求积压未提交改动；每次提交聚焦单一需求保持原子性。
    - **禁止未经用户确认自动 push**。
 4. **测试落点**：测试「测试什么代码」决定「放在哪里」——应用测试放 `app/Apps/{AppName}/Tests/`，禁止放入框架 `tests/`；应用级测试在应用自身 Tests 目录单独执行（如 `php artisan test app/Apps/CmsproDemo/Tests`）；框架回归（`php artisan test` / `composer test`）仅用于系统框架，不收集 `app/Apps/*/Tests`。
 5. **文件编码**：所有代码与模板文件必须以「UTF-8 无 BOM」保存。
