@@ -825,6 +825,66 @@ $m.menus | ForEach-Object { $_.name.Length }      # 每项必须 <= 50
 
 ***
 
+## 20. 应用全量测试运行导致 `code/vendor` 被递归删除、项目不可引导
+
+> 记录日期：2026-11-23。本次事故**根因尚未最终定位**，以下按「先看数据、不猜」原则如实记录现象、证据链与已知结论，未验证的推断明确标注，禁止当作定论照搬。
+
+### 现象
+
+- 在 `code` 目录执行应用全量测试 `php artisan test app/Apps/CmsproDevtool/Tests`，命令超时返回 `SIGTERM`（进程被强杀）。
+- 随后所有 PHP 命令均报：
+  ```
+  Warning: require(E:\...\code/vendor/autoload.php): Failed to open stream: No such file or directory
+  Fatal error: Uncaught Error: Failed opening required 'E:\...\code/vendor/autoload.php'
+  ```
+- 检查 `code/vendor/`：目录数从完整的数百个骤降到 24 个，且**按字母序被切断**——`composer`、`laravel`、`illuminate`、`guzzle`、`psr`（部分）等 a～d 开头的目录及根目录文件（`autoload.php`、`bin/` 等）全部消失，仅保留 `erusev` 及之后的目录（`nunomaduro`、`overtrue`、`phpunit`、`psr`、`symfony`、`workerman` 等）。项目无法加载框架，完全不可运行。
+
+### 根因
+
+**已确认的事实与证据链：**
+
+1. `vendor` 目录修改时间为 17:35，与后台全量测试任务启动时间吻合，破坏发生在全量测试运行期间；此前单文件、分组测试均正常，`vendor` 完好。
+2. 删除边界呈**严格字母序截断**（`composer`～`illuminate` 全没了，`erusev` 之后完好），这是「按目录遍历顺序递归删除、中途被中断」的典型特征。
+3. 首次全量测试因超时被 `SIGTERM` 强杀；被强杀的进程若正执行递归删除，会留下「删了一半」的状态。
+4. 排查应用测试内的删除调用（`grep 'delete_dir\|unlink\|rmdir'`）：`InstallerServiceTest`、`ReleaseMtimeBuildTest`、`InstallerPackageListTest` 用 `cmspro_devtool_delete_dir()`，`DevEnvApiTest` 用 `@unlink/@rmdir`，传入路径均为 `uniqid()` 临时目录或明确子路径，**未发现直接指向 `vendor` 的删除调用**。
+
+**结论（不夸大）：**
+
+- 可以确定的是：破坏发生在全量测试进程被强杀期间，形态是「递归删除中途中断」。
+- **具体是哪一行代码把删除路径指向了 `vendor`（或 `base_path`），本次未定位到**——可能涉及测试对临时目录变量的处理、进程中断时的清理逻辑，或其它未覆盖的因素。不得据此编造根因。
+- 可确定的高风险组合：**超长全量测试 + 超时强杀 + 代码中存在递归删除**，三者叠加才会造成这种不可逆破坏。
+
+### 修复方案
+
+1. **恢复依赖**：`vendor` 在 `.gitignore` 中，无法用 git 还原，只能重装：
+   ```bash
+   cd code
+   COMPOSER_ALLOW_SUPERUSER=1 composer install --no-interaction --no-progress
+   ```
+   恢复成功标志：`vendor/autoload.php`、`vendor/composer/installed.json`、`vendor/laravel/framework/composer.json` 三个文件均存在。
+2. **本次由用户手动执行 `composer install` 恢复**（AI 侧不干预进行中的恢复操作）。
+3. **避免再次触发**：不要重跑会超时的应用全量测试命令；改为分文件/分组运行（`php artisan test <单文件>`），既能完成验证也不触发长流程。
+
+### 验证
+
+- 恢复后确认三个关键文件存在：
+  ```bash
+  ls code/vendor/autoload.php
+  ls code/vendor/composer/installed.json
+  ls code/vendor/laravel/framework/composer.json
+  ```
+- 恢复后 `php artisan test <本次改动的单文件>` 应全绿（本次功能测试 6 个用例 / 22 断言、页面渲染回归 17 个用例 / 135 断言在事故前已验证通过）。
+
+### 通用经验
+
+- **不要裸跑长流程全量测试直到超时被强杀**：优先分文件/分组运行；确需全量时给足超时并在受控环境下执行，避免 `SIGTERM` 打断正在进行的破坏性操作。
+- **递归删除 + 进程强杀 = 高危**：`cmspro_devtool_delete_dir()` 这类递归删除函数，一旦路径变量异常或进程在删除中途被杀，可能造成不可逆损失。删除路径必须是显式构造、可预期的临时目录，禁止拼接来自配置/外部的路径。
+- **`vendor` 被破坏时，先恢复再排查**：`composer install` 是唯一可靠恢复手段（vendor 不入版本库）；恢复前不要运行任何 PHP/测试命令。
+- **根因未定位就如实标注**：本次删除的触发点未查实，记录时明确写「未定位」，不为凑完整案例而杜撰——遵守「以假装理解为耻，以诚实无知为荣」。
+- **事故记录要与功能交付解耦**：功能代码本身验证通过，事故是测试运行方式导致的独立事件；汇报时分开陈述，不混为一谈。
+
+***
+
 ## 追加模板
 
 新问题追加时复制本节，填写即可：
