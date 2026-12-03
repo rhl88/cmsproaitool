@@ -85,6 +85,14 @@
 
 > **应用级代码**指 `app/Apps/{AppName}/` 目录下的专属代码，不在本规则限制范围内。
 
+### vendor 强保护（最高风险区，AI 会话硬性禁令）
+
+`vendor/` 与 composer 全局配置（`AppData/Roaming/Composer/`）是保护区中的**最高风险区**，除上述「禁止随意修改」外，追加以下硬性禁令：
+
+1. **禁止 AI 会话主动执行任何会写入 `vendor` 的 composer 命令**：`composer install` / `update` / `dump-autoload` / `require` / `remove` 等。执行中被强杀的 `composer install` 会留下「已删旧包、未装完新包」的中间态，vendor 直接损坏且不可引导（2026-11-23 / 11-24 两次事故，详见 `CMSPRO-v5-应用开发常见问题.md` 第 20 章）。
+2. **发现 vendor 异常（autoload.php 缺失、类找不到、artisan 无法启动）只能停手报告**：收集证据（文件时间戳、进程列表、日志时段）后向用户报告，由**用户**执行恢复（`cd code && composer install`）；恢复前不运行任何 PHP/测试命令。
+3. **禁止在未确认根因前对环境异常做"修复"**：autoload 缺失等只是表象，先查证（是否外部进程在操作 vendor、是否有并发 composer 进程）再决定动作。
+
 ### 违规示例
 
 ```
@@ -284,6 +292,31 @@ $order->update(['paid_at' => $result['paid_at']]);  // 2026-05-23T00:16:39+08:00
 ❌ git add -A 把 .env、临时文件等一并提交
 ❌ commit 后未经用户确认直接 git push
 ```
+
+### 危险 Git 操作与破坏性命令审批（硬性 · 适用于第 3 / 4 章全部场景）
+
+> 事故来源（2026-11-30 NiurenInkblog）：并行会话未提交的全部改动（约 47 个 PHP/JS/图片文件）被一条 `git checkout HEAD -- .` 整体清空，虽经编译缓存抢救视图仍不可全恢复。
+
+**原则：任何会丢弃 / 覆盖工作区或仓库状态、且无法通过编辑器撤销的命令，执行前必须向用户逐条说明影响并取得明确同意；用户未同意时不得执行，也不得换等效命令绕过。**
+
+强制审批清单（不限于）：
+
+* `git checkout HEAD -- .` / `git restore .` / `git checkout -- <宽泛路径>`——批量还原工作区（本次事故直接原因）。**该形态属禁用命令，任何情况下不得直接执行**；单文件还原且仅涉及自己本次编辑时，也须先说明再执行
+* `git checkout <ref> -- <路径>`：目标文件存在**并行会话或他人未提交改动**时，还原会覆盖其工作——须先确认
+* `git reset --hard`（含指定 commit）
+* `git clean -f / -fd / -fdx`（删除未跟踪文件）
+* `git push --force` / `--force-with-lease`、`git rebase`、`git filter-branch` 等改写历史的操作
+* `git stash drop` / `git stash clear`、`git branch -D`
+* 对项目或个人目录的批量删除（`rm -rf`、`Remove-Item -Recurse`、清空缓存目录等）
+
+执行前必须向用户说明四项：① 完整命令原文；② 影响的文件清单（或准确数量）；③ 后果是否可逆；④ 有无更安全的替代（先备份 / `git stash push --include-untracked` / 逐文件操作）。
+
+执行纪律：
+
+* **批量还原一律改为逐文件 + 逐次确认**；`-- .` 与目录级宽泛路径一律禁止。
+* 意图与命令不符时（本想还原一个文件却写成 `-- .`），敲下前必须停下来核对目标参数，禁止顺手回车。
+* 执行任何批量回滚 / 清理前，先 `cp -r` 或 `git stash push --include-untracked` 留存快照，并告知用户备份位置。
+* **并行协作场景**（多会话 / 多工具共用同一工作区）下，工作区默认包含他人未提交改动——任何回滚类命令都会覆盖他人工作，必须先与用户确认并行改动是否已落盘或已备份。
 
 ***
 

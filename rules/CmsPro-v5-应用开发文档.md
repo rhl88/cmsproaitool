@@ -3855,6 +3855,9 @@ zip -r ../../../storage/app_packages/blog-1.0.0.zip ./*
 > 1. **每个应用根目录下都必须提供 `.exportignore` 文件**（应用开发完成后、发布打包前必须创建，未创建的视为不符合发布规范）。
 > 2. **测试用例目录必须加入排除**：各应用目录下的测试用例文件夹（如 `Tests/`、`tests/`）属于开发期产物，不应随应用打包分发，**必须**在 `.exportignore` 中配置 `Tests/` 排除项。
 > 3. **版本控制目录必须加入排除**：应用目录下的 `.git/` 目录属于本地版本库数据（`.git/objects` 内对象文件为只读），**必须**在 `.exportignore` 中配置 `.git/` 排除项；若随包分发，安装/升级解压时会因只读文件导致 `ZipArchive::extractTo(): Permission denied` 失败。
+> 4. **目录排除项必须带尾部 `/`**：`.git/` 能排除整个版本库，而 `.git`、`.git*`、`.gitignore` 这类写法**一个字节都不会排除**——`.git` 是「文件模式」，只匹配名为 `.git` 的**文件**，匹配不到 `.git/config`、`.git/objects/xx` 等目录内文件。写错不报错、不告警，直接静默失效，只能靠解压后检查包内容才能发现（2026-11-26 三个应用事故根因）。
+>
+> **框架兜底（已实现）**：`.git/` 属高风险路径，导出与备份两条链路均对其做了**硬性排除**——无论 `.exportignore` 是否声明、写法是否正确，任意层级的 `.git/` 都不会进包。实现见 `AppInstallerService::isExcludedFromPackage()` 与 `AppBackupService::isExcludedPath()`，回归测试见 `tests/Feature/Services/AppInstallerService/AppExportExclusionTest.php`。**这一兜底只覆盖 `.git/`**，`Tests/`、`venv/` 等其他目录仍须自己写对斜杠。
 
 **格式说明：**
 
@@ -3872,7 +3875,22 @@ zip -r ../../../storage/app_packages/blog-1.0.0.zip ./*
 | `.git/` | 目录 | `.git/config`、`Sub/.git/objects/xx` | `.gitignore`、`.gitattributes` |
 | `.env` | 文件 | `.env`、`PythonAsr/.env` | `.env.example` |
 
-**示例（CmsproVideoanalysis 应用）：**
+**目录 vs 文件：最容易踩的坑（务必对照下表自检）**
+
+排除目录**必须**以 `/` 结尾。少一个斜杠就从「目录模式」退化为「文件模式」，静默失效：
+
+| 写法 | 实际类型 | 能否排除 `.git/config` | 能否排除 `.git/objects/xx` | 结论 |
+|------|----------|------------------------|----------------------------|------|
+| `.git/` | 目录模式 | ✅ | ✅ | **正确，唯一可用写法** |
+| `.git` | 文件模式 | ❌ | ❌ | 错误，完全失效 |
+| `.git*` | 文件模式 | ❌ | ❌ | 错误，通配符不被支持，完全失效 |
+| `.gitignore` | 文件模式 | ❌ | ❌ | 错误，只能排除同名文件本身 |
+
+> 同类错误对 `Tests/`、`venv/`、`node_modules/` 等所有目录项同样成立。**判断方法**：凡是想排除「整个目录」，行尾必须带 `/`。
+>
+> **验证方法**：打包后执行 `unzip -l xxx.zip | grep '\.git/'`，无输出才算通过；有输出说明规则失效。
+
+**示例（CmsproVideoanalysis 应用，含嵌套目录与本地配置）：**
 
 ```ignore
 # 应用根目录 .exportignore
@@ -3887,11 +3905,13 @@ PythonAsr/.env
 
 ```ignore
 # 应用根目录 .exportignore
-# 版本控制（必须排除）
+# 版本控制（必须排除，注意尾部斜杠）
 .git/
+.gitignore
 
 # 测试用例（必须排除）
 Tests/
+tests/
 ```
 
 ***

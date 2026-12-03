@@ -825,9 +825,9 @@ $m.menus | ForEach-Object { $_.name.Length }      # 每项必须 <= 50
 
 ***
 
-## 20. 应用全量测试运行导致 `code/vendor` 被递归删除、项目不可引导
+## 20. `code/vendor` 被外部 `composer install` 中断清空、项目不可引导（2026-11-23 / 11-24 两次事故）
 
-> 记录日期：2026-11-23。本次事故**根因尚未最终定位**，以下按「先看数据、不猜」原则如实记录现象、证据链与已知结论，未验证的推断明确标注，禁止当作定论照搬。
+> 记录日期：2026-11-23（首次事故）；2026-11-24 复发并直接观察到肇事进程，根因已确认（见文末「第二次事故与根因确认」小节）。11-23 首次记录时根因未定位，当时的推断（测试代码递归删除 vendor）已被 11-24 的全量排查**否定**，保留原文仅为存证；两版结论冲突时以「第二次事故与根因确认」为准。
 
 ### 现象
 
@@ -848,11 +848,11 @@ $m.menus | ForEach-Object { $_.name.Length }      # 每项必须 <= 50
 3. 首次全量测试因超时被 `SIGTERM` 强杀；被强杀的进程若正执行递归删除，会留下「删了一半」的状态。
 4. 排查应用测试内的删除调用（`grep 'delete_dir\|unlink\|rmdir'`）：`InstallerServiceTest`、`ReleaseMtimeBuildTest`、`InstallerPackageListTest` 用 `cmspro_devtool_delete_dir()`，`DevEnvApiTest` 用 `@unlink/@rmdir`，传入路径均为 `uniqid()` 临时目录或明确子路径，**未发现直接指向 `vendor` 的删除调用**。
 
-**结论（不夸大）：**
+**结论（11-23 当时版本，已被 11-24 排查修订）：**
 
 - 可以确定的是：破坏发生在全量测试进程被强杀期间，形态是「递归删除中途中断」。
-- **具体是哪一行代码把删除路径指向了 `vendor`（或 `base_path`），本次未定位到**——可能涉及测试对临时目录变量的处理、进程中断时的清理逻辑，或其它未覆盖的因素。不得据此编造根因。
-- 可确定的高风险组合：**超长全量测试 + 超时强杀 + 代码中存在递归删除**，三者叠加才会造成这种不可逆破坏。
+- **当时未定位到具体触发点**——曾怀疑测试对临时目录变量的处理或进程中断时的清理逻辑。**该推断已被 11-24 的全量代码排查否定**：应用测试内的删除调用均指向临时目录，与 vendor 无关；真正根因见文末「第二次事故与根因确认」。不得再引用本节推断当作根因。
+- 仍然成立的高风险组合：**长流程操作 + 进程强杀 + 对 `vendor` 的批量写删**，三者叠加会造成不可逆破坏。
 
 ### 修复方案
 
@@ -875,13 +875,245 @@ $m.menus | ForEach-Object { $_.name.Length }      # 每项必须 <= 50
   ```
 - 恢复后 `php artisan test <本次改动的单文件>` 应全绿（本次功能测试 6 个用例 / 22 断言、页面渲染回归 17 个用例 / 135 断言在事故前已验证通过）。
 
+### 2026-11-24 第二次事故与根因确认
+
+11-24 事故复发，本次**直接观察到了肇事进程**，根因确认。
+
+**关键证据链：**
+
+1. **直接观察到外部 composer 进程**：11:44:06 出现 `composer install --no-interaction --prefer-dist`（PID 1917/1922，经 `/bin/sh` 即 Git Bash 启动），执行中途被强杀——vendor 被删空（`laravel/framework` 0 文件、`autoload.php` 及自动加载文件全部缺失）。
+2. **代码库全量排查零命中**：对 `code` 全库（排除 vendor）grep `composer` 及全部进程调用点（`exec/shell_exec/proc_open/Process`），逐一核查业务代码、Laravel 调度（`codexproxy:keepalive`、`opencode:keepalive`、`saas:task-advance`、devtool 定时提交/备份）、`public/install.php`、saas 部署链路（zip 解压方式）、Autobot 部署脚本模板（面向 Linux 远程且手动触发）、Windows 计划任务文件、`.workbuddy/.trae/.codebuddy` 钩子配置——**code 内部不存在任何会执行 composer install 的机制**。
+3. **composer 全局配置被外部写入**：`C:/Users/<用户>/AppData/Roaming/Composer/config.json` 修改时间为 11-23 18:45（首次事故时段），内容为新增腾讯云 composer 镜像——这是典型的「下载慢自动配镜像」自动化行为，非人工在本仓库操作。
+4. **两次事故均与 testing 测试进程时段吻合**：11-23 18:56（首事故时段）与 11-24 09:01–11:42 均有 testing 环境（sqlite `:memory:`）测试活动；11-24 的测试进程 **09:01 即已启动，早于当天 AI 会话开始时间**，证明属外部进程。
+
+**根因结论：**
+
+- **直接原因**：外部进程执行的 `composer install` 被强杀中断，处于「已删旧包、未装完新包」的中间态，vendor 就此损坏。
+- **触发源**：位于代码库之外的 AI 编码工具链/IDE 自动化（依赖健康检查、跑测试前自动装依赖、自动配镜像）。进程特征（`/bin/sh` 启动、`--no-interaction --prefer-dist` 参数、自动配置镜像）均符合 AI 工具行为特征。**具体是哪个工具未能指认**（Windows 未开进程审核，进程已消失无法回溯父进程），不得杜撰指认。
+- 与「应用全量测试」的关系是**时段相关而非因果**：测试活动本身不删 vendor、不调 composer。
+
+**抓现场方法（下次复现时立即执行，用于指认肇事工具）：**
+
+```bash
+wmic process where "name like '%composer%' or name like '%php%'" get processid,parentprocessid,commandline
+```
+
+拿到父进程 PID 后反查启动链；同时检查 IDE（CodeBuddy/Trae 等）PHP 插件设置中的「自动安装依赖 / 环境健康检查」类选项并关闭。
+
 ### 通用经验
 
-- **不要裸跑长流程全量测试直到超时被强杀**：优先分文件/分组运行；确需全量时给足超时并在受控环境下执行，避免 `SIGTERM` 打断正在进行的破坏性操作。
+- **AI 会话禁止主动执行任何会写入 `vendor` 的 composer 命令**（`composer install` / `update` / `dump-autoload` / `require` / `remove` 等）：vendor 属保护区中的最高风险区。11-24 事故中 AI 发现 `autoload.php` 缺失后自行执行 `composer dump-autoload` 与 `composer install` 试图补救，因未先确认依赖包完整性而越补越乱。**发现 vendor 异常（autoload.php 缺失、类找不到、artisan 无法启动）的唯一正确动作：停手，向用户报告现象与证据，由用户恢复。**
+- **不要裸跑长流程操作直到超时被强杀**：测试优先分文件/分组运行（`php artisan test <单文件>`、`--filter`）；确需全量时给足超时并在受控环境下执行，避免 `SIGTERM` 打断（自己的或其他会话的）破坏性操作。`vendor` 损坏与全量测试是时段相关而非因果，但长流程强杀仍是高风险窗口。
 - **递归删除 + 进程强杀 = 高危**：`cmspro_devtool_delete_dir()` 这类递归删除函数，一旦路径变量异常或进程在删除中途被杀，可能造成不可逆损失。删除路径必须是显式构造、可预期的临时目录，禁止拼接来自配置/外部的路径。
-- **`vendor` 被破坏时，先恢复再排查**：`composer install` 是唯一可靠恢复手段（vendor 不入版本库）；恢复前不要运行任何 PHP/测试命令。
-- **根因未定位就如实标注**：本次删除的触发点未查实，记录时明确写「未定位」，不为凑完整案例而杜撰——遵守「以假装理解为耻，以诚实无知为荣」。
-- **事故记录要与功能交付解耦**：功能代码本身验证通过，事故是测试运行方式导致的独立事件；汇报时分开陈述，不混为一谈。
+- **`vendor` 被破坏时，先恢复再排查**：`composer install` 是唯一可靠恢复手段（vendor 不入版本库），**由用户手动执行**；恢复前不要运行任何 PHP/测试命令。恢复成功标志：`vendor/autoload.php`、`vendor/composer/installed.json`、`vendor/laravel/framework/composer.json` 三个文件均存在。
+- **环境异常先查证再动手，保护区异常只报告**：autoload 缺失只是表象（本次真实原因是外部进程删空 vendor），未确认根因前的任何"修复"都可能扩大破坏。`vendor/`、composer 全局配置等保护区出现异常时，只收集证据（文件时间戳、进程列表、日志时段），不执行修复。
+- **如实标注结论边界**：11-23 首次记录时根因未定位就明确写「未定位」，11-24 拿到直接证据后修订结论并否定旧推断——两次都不杜撰。同理，「具体肇事工具未指认」也如实保留，遵守「以假装理解为耻，以诚实无知为荣」。
+- **事故记录要与功能交付解耦**：功能代码本身验证通过，事故是环境层面的独立事件；汇报时分开陈述，不混为一谈。
+
+***
+
+## 21. 应用导出后 `.git` 目录仍在包内：`.exportignore` 写成 `.git` 少一个斜杠，规则静默失效
+
+### 现象
+
+- 应用导出安装包（或上传升级包）后，解压可见 `.git/` 整个版本库目录（`config`、`HEAD`、`objects/` 等全部在内）。
+- `CmsproFilemanager` 首次被发现，其 `.exportignore` 第二行为 `.git`（无尾部斜杠）。
+- 排查全量 103 个应用后确认同类问题共 3 例：`CmsproFilemanager`（`.git`）、`CmsproNetdisk`（`.git`，`.git` 目录含 423 个文件）、`CmsproSmtpmail`（`.git*`）。
+- 三个应用分别带 45 / 423 / 47 个 `.git` 文件的版本库内容被打进包。
+- **不报错、不告警、无任何提示**，`.exportignore` 文件存在且格式合法，极易被判定为「已配置」。
+
+### 根因
+
+`AppInstallerService::exportPackage()`（`code/app/Services/AppInstallerService.php`）的规则解析只分两种：
+
+```php
+// 目录模式（以 / 结尾）：匹配路径中任意位置的同名目录
+if (str_ends_with($pattern, '/')) {
+    $dirName = rtrim($pattern, '/');
+    if (str_starts_with($relativePath, $dirName . '/') || str_contains($relativePath, '/' . $dirName . '/')) {
+        continue 2;
+    }
+} else {
+    // 文件模式：匹配精确文件名
+    if ($relativePath === $pattern || str_ends_with($relativePath, '/' . $pattern)) {
+        continue 2;
+    }
+}
+```
+
+写 `.git` 时走 `else` 分支，即**文件模式**，只与 `$relativePath === '.git'` 或结尾为 `/.git` 的**文件**比对。而遍历器 `RecursiveIteratorIterator::LEAVES_ONLY` 只会产出 `.git/config`、`.git/objects/xx` 这类路径，**永远不会产出 `.git` 本身**，因此匹配恒为 `false`。
+
+实测三种写法对 `.git/config` 的匹配结果：
+
+| 写法 | `.git/config` 被排除 | `.git/objects/ab` 被排除 |
+|------|----------------------|--------------------------|
+| `.git` | ❌ | ❌ |
+| `.git*` | ❌ | ❌ |
+| `.git/` | ✅ | ✅ |
+
+`.git*` 同样失效：这套解析器**不支持通配符**，`*` 被当作普通字符参与精确比对。
+
+> **为什么长期未被发现**：规则写错没有任何校验或告警；文档第十六章虽写了「必须配置 `.git/`」，但只描述「正确写法」，未强调「写错会静默失效」，也未给出失败特征。`.exportignore` 本身不在验收 F39/S31 的自动检查范围之外——检查项只确认「存在 `.git/` 字符串」，人工复述时容易写成 `.git` 而通不过语法层校验。
+>
+> **另一条链路当时不受影响**：`AppBackupService::isExcludedPath()` 对 `.git` 做了**硬性排除**（不依赖 `.exportignore`），所以备份包不会夹带 `.git`。问题只出在导出/升级打包这条链路——两条链路的排除强度不一致，这也是问题能潜伏这么久的间接原因。
+
+### 修复方案
+
+分两步：应用侧修正写法（治标），框架侧加硬性兜底（治本）。
+
+#### 第一步：应用侧修正 `.exportignore`（白名单内）
+
+```diff
+# CmsproFilemanager/.exportignore、CmsproNetdisk/.exportignore
+- .git
++ .git/
+
+# CmsproSmtpmail/.exportignore（`.git*` 通配符同样无效，且不需要，`.gitignore` 已单独成行）
+- .git*
++ .git/
+```
+
+修复后全量复查 103 个应用，`.git/` 覆盖率达到 100%。
+
+#### 第二步：框架侧硬性排除（保护区变更，已完成）
+
+导出/备份共用同一原则：**`.git/` 无论 `.exportignore` 是否声明、写法是否正确，一律排除**。
+
+| 位置 | 改动 |
+|------|------|
+| `app/Services/AppInstallerService.php` | `export()` 打包循环改调新增的 `isExcludedFromPackage()`；该方法先硬性排除 `.git/`，再按 `.exportignore` 原语义匹配 |
+| `app/Services/AppBackupService.php` | `isExcludedPath()` 的硬性排除补充嵌套层级（与上者对齐） |
+
+硬性排除的判定（两边完全一致）：
+
+```php
+if ($relativePath === '.git'
+    || str_starts_with($relativePath, '.git/')
+    || str_contains($relativePath, '/.git/')) {
+    return true;
+}
+```
+
+第三行是关键：只判前两行时，`Sub/.git/HEAD`、`PythonAsr/.git/objects/xx` 这类**嵌套版本库**仍会漏掉——这一点由测试发现并修正。
+
+`.exportignore` 原有匹配语义**完全不变**（目录模式 / 文件模式的判定分支保持原样），`Tests` 少写斜杠仍会失效，硬性排除只兜底 `.git/` 这一类风险最高的目录。
+
+> **不误伤**：`.gitignore`、`.gitattributes` 是普通文件，不受影响，仍正常入包（已由测试锁定）。
+
+<!-- ===== 加固完成标记 ===== -->
+
+### 验证
+
+```bash
+# 1. 全量检查写法（应输出 0 个未包含 .git/ 的应用）
+python -c "
+import os
+root = 'code/app/Apps'
+bad = [d for d in os.listdir(root)
+       if os.path.isfile(os.path.join(root, d, '.exportignore'))
+       and '.git/' not in [l.strip() for l in open(os.path.join(root, d, '.exportignore'), encoding='utf-8')]]
+print('未包含 .git/ 的应用:', bad)
+"
+
+# 2. 导出包实物验证（无输出即通过）
+unzip -l <导出包>.zip | grep '\.git/'
+```
+
+**回归测试**（框架侧加固的自动化保护）：
+
+```bash
+php artisan test tests/Feature/Services/AppInstallerService/AppExportExclusionTest.php
+php artisan test tests/Feature/Services/AppBackupService/AppBackupServiceCodeFilesTest.php
+```
+
+覆盖场景：`.exportignore` 写 `.git`、写 `.git*`、完全缺失、嵌套 `Sub/.git/`；以及不误伤 `.gitignore` / `.gitattributes`、不改变 `.exportignore` 原有目录/文件模式语义。
+
+**验证有效性**（反向确认测试能捕捉回归）：临时把硬性排除改成 `if (false)` 重跑，应有 4 个用例失败；改回后全绿。
+
+### 通用经验
+
+- **排除目录必须带尾部 `/`**：`.git/`、`Tests/`、`venv/`、`node_modules/` 一律带斜杠；`.git`、`.git*`、`Tests` 都会退化为文件匹配而静默失效。
+- **该解析器不支持通配符**：不要把 `.gitignore` 的习惯带进来。`.git*` 不是「所有 .git 开头」，只是一个字面量文件名。
+- **「配置了」不等于「生效了」**：排除规则类配置必须做**实物验证**（打包后 `unzip -l | grep`），不能只靠肉眼确认文件里有没有那一行。
+- **批量体检优于逐例修复**：本例先发现 1 个，全量扫描后实际 3 个。同类配置错误应当一次扫全，避免改一个漏两个。
+- **同一语义的排除规则不要在两处实现**：导出与备份曾对 `.git` 用两套强度（一个靠配置、一个硬编码），是问题潜伏的间接原因。现已统一为「硬性排除 + `.exportignore` 扩展」的结构，两边判定条件逐字一致。
+- **风控类规则要放到代码里，不能只写在文档里**：正确写法写进文档仍会被写错，而写错不报错。对「一旦漏掉后果严重」的路径（版本库、`.env`），一律代码兜底，文档只作说明。
+- **硬性排除要覆盖嵌套层级**：只判根层 `.git/` 会漏掉 `Sub/.git/`、`PythonAsr/.git/`。本例的嵌套漏判正是被测试发现的——写完后跑一遍带嵌套场景的用例，比肉眼复查可靠。
+- **测试要能反向证明自己有效**：改完代码顺手把实现临时改坏一次，确认测试确实会红，否则「全绿」可能只是用例没覆盖到。
+
+***
+
+## 22. 后台设置保存偶发「页面已过期，请刷新后重试」（419）：前台操作轮换了共用的会话 CSRF Token
+
+### 现象
+
+- 后台应用设置页（如 `POST /admin/niuren/inkblog/settings`）点「保存设置」，偶发弹出**「页面已过期，请刷新后重试」**（统一 419 响应 41901）。
+- 固定模式：**刷新页面后首次保存必成功，之后只要在前台做过操作就再坏**。用户视角是「保存总是提示页面已过期，刷新一次就正常」。
+- 访问日志（nginx）的铁证：**所有 419 全部紧跟在前台页面访问（`GET /`）之后**；同会话连续保存从不失败。
+- 奇特对照：同一页面里走 `XSRF-TOKEN` cookie 的请求（如访问统计采集）从不 419，只有页面固化 Token 的请求失败。
+
+### 根因
+
+三层机制叠加，单看任何一层都「没问题」：
+
+1. **后台与前台共用同一个会话**（`SESSION_DRIVER=redis`、`SESSION_DOMAIN=.cmspro.com` 同域共享）。会话里同时存在 `login_admin_*` 与 `login_web_*` 两个登录态。
+2. **CSRF Token 存在会话里，且会被轮换**。Laravel 里 `SessionGuard::login` 会 `session()->migrate()` + `regenerateToken()`；全项目 grep 有**十余处**轮换入口：前台登录/登出（`User/ViewController`、`Api/UserAuthController`）、SSO 登录流（`CmsproSso` 多处 `login()` + `regenerate()`）、小号切换（`CmsproAltaccount`）、被禁用前台用户回收（`CheckFrontUserStatus`）、后台登录登出等。**前台任何一个登录/登出/切换动作都会让 `_token` 变新**。
+3. **后台页面把 Token 固化在渲染时的 HTML 里**（`$.ajaxSetup({headers: {'X-CSRF-TOKEN': '{{ csrf_token() }}'}})`）。页面打开期间会话被前台操作轮换后，页面里的旧 Token 提交即命中 `PreventRequestForgery` 校验失败 → `HttpException(419)` → 统一响应「页面已过期」。
+
+为什么难以复现：curl 脚本只模拟「打开后台页 → 连续保存」，不会执行用户真实的前台登录/登出链路，所以 Token 永不轮换，怎么测都是 200。**复现的关键不是接口本身，而是两条链路共享的会话状态**。
+
+为什么 cookie 版请求不失败：每次响应都会把当前 Token 重写进 `XSRF-TOKEN` cookie，cookie 消费者拿到的永远是最新值；只有「页面渲染时固化」的消费方式会过期。
+
+### 修复方案
+
+**方向：不逐个排查十余处轮换入口（改不完、还会新增），让写请求对任何轮换来源免疫。** 框架已有现成的会话恢复接口 `GET /api/admin/csrf-token`（`routes/web.php` → `AuthController::csrfToken()`，为 WebOS 桌面重新登录预留，GET 不受 CSRF 校验限制，返回当前会话最新 Token）。
+
+改动落在应用视图 JS（`app/Apps/{AppName}/Views/Admin/Settings/index.blade.php`，白名单内），零框架改动：
+
+```javascript
+var CSRF_TOKEN_URL = '{{ url("api/admin/csrf-token") }}';
+
+/* 取最新 Token 后执行回调；取失败时沿用页面现有 Token */
+function withFreshToken(next) {
+    $.ajax({ url: CSRF_TOKEN_URL, type: 'GET', dataType: 'json' })
+        .done(function (res) {
+            if (res && res.data && res.data.token) {
+                $.ajaxSetup({ headers: { 'X-CSRF-TOKEN': res.data.token } });
+            }
+        })
+        .fail(function () { /* 静默降级 */ })
+        .always(function () { next(); });
+}
+```
+
+保存 / 图片上传 / AI 拉模型三类写请求统一前置刷新：
+
+```javascript
+/* 保存前刷新 CSRF Token，避免前台会话轮换导致的 419 */
+withFreshToken(function () {
+    postJson(SAVE_URL, 'POST', payload).done(...).fail(...);
+});
+```
+
+实现要点：
+- **回调式封装而非 Promise 链**（`.always(next)`）：layui 内置 jQuery 版本不一（1.x/3.x 混用风险），回调写法全版本行为一致。
+- **更新的是全局 `$.ajaxSetup` 头**：一次刷新，同页所有后续写请求都受益。
+- **取新 Token 失败静默降级**：沿用旧 Token 继续提交，由后续请求自行暴露错误，不新增失败分支。
+
+### 验证
+
+- phpunit 特性测试**无法复现 419**：`PreventRequestForgery` 的校验链里 `runningUnitTests()` 直接放行，测试环境 CSRF 形同虚设——**不要试图在 feature test 里复现 CSRF 场景**，那是死路。
+- 契约测试锁结构：断言页面定义 `CSRF_TOKEN_URL` 指向 `api/admin/csrf-token`、保存提交包裹于 `withFreshToken` 内（`SettingsDependencyTest::test_设置页保存前通过会话恢复接口刷新CSRF令牌`）。
+- 浏览器实测（复现即验证）：打开后台设置页 → 去前台登录或退出 → 回后台**不刷新**直接点保存 → 应保存成功（修复前必 419）。
+
+### 通用经验
+
+- **「后台偶发 419、刷新后首次保存正常」= 会话 Token 在页面打开期间被轮换了**，先查共享会话的前台操作，不要怀疑 nginx/路由/框架核心，也不要死磕保存接口本身。
+- **前台与后台共用会话是默认架构**（`SESSION_DOMAIN` 同域）：任何前台登录态变化都会牵动后台 CSRF Token，页面固化 Token 的寿命 ≤ 用户下一次前台操作的间隔。
+- **复现不了 ≠ 机制不存在**：curl 只重放后台链路时 Token 永不轮换；要用日志（419 与前台访问的时间关联）替代手工复现。
+- **「页面固化 Token」是这类问题的固定形态**，cookie 型消费（`XSRF-TOKEN` 每响应重写）天然免疫——同一页面出现「有的请求失败、有的不失败」时先对比两者取 Token 的方式。
+- **对轮换源的免疫优于对轮换源的穷举**：轮换入口会随业务增长（新登录方式、新切换功能），写请求前取最新 Token 一次解决所有现在和将来的轮换点。
+- **框架的「会话恢复」类接口（返回最新 Token）正是为这种场景预留的**，写后台页面遇到 419 类问题先找现成接口复用，不要自造。
 
 ***
 

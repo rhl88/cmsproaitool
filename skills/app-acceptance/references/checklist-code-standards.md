@@ -72,6 +72,6 @@
 
 | # | 检查项 | 级别 | 检查方法 |
 |---|--------|------|----------|
-| S31 | `.exportignore` 排除 Tests/、tests/、.git/（.git 内对象只读，随包分发导致解压失败） | [强制] | 读 .exportignore（开发文档第十六章·CMSPRO 规则） |
+| S31 | `.exportignore` 排除 `Tests/`、`tests/`、`.git/`，且**目录项一律带尾部 `/`**（写成 `.git`、`.git*`、`Tests` 会退化为文件匹配、静默失效，`.git` 整个版本库随包分发 → 解压遇只读对象报 `Permission denied`） | [强制] | 逐行读 .exportignore 核对斜杠；确认 `.git/` 存在（不是 `.git`/`.git*`）；必要时 `unzip -l 导出包.zip \| grep '\.git/'` 实物验证（开发文档第十六章） |
 | S32 | 安装包内无敏感文件（.env、含密钥的配置）、无开发残留（.bak、.tmp、调试脚本） | [严重] | 检查导出流程与 .exportignore 覆盖度（开发文档第十六章） |
 | S33 | 版本管理：manifest version 已按语义化版本提升，changelog/文档同步记录本次变更 | [强制] | 读 manifest.json 与 doc/ 变更记录比对（CMSPRO 规则·开发文档第二十一章） |
