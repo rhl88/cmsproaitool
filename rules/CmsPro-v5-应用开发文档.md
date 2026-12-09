@@ -3206,72 +3206,85 @@ public function update(Request $request)
     <link rel="stylesheet" href="{{ asset('Admin/css/variables.css') }}">
     <link rel="stylesheet" href="{{ asset('Admin/css/reset.css') }}">
     <style>
-        /* 分组标题样式 */
-        .settings-group-title { font-size: 15px; font-weight: 600; color: #1e293b;
-            padding: 12px 0 8px; border-bottom: 1px solid #f1f5f9; margin-bottom: 16px; }
-        .settings-group-title i { margin-right: 6px; color: #2563eb; }
-        /* 表单标签宽度统一 */
-        .layui-form-label { width: 140px; }
-        .layui-input-block { margin-left: 170px; }
+        /* 布局：内容区滚动 + 底部固定保存栏（设置页 U57） */
+        html, body { height: 100%; margin: 0; overflow: hidden; }
+        *, *::before, *::after { box-sizing: border-box; }
+        .layui-form { height: 100%; }
+        .settings-body { height: calc(100vh - 52px); overflow-y: auto; padding: 15px 15px 70px; }
+        .bottom { position: fixed; left: 0; right: 0; bottom: 0; height: 52px;
+            background: #fff; border-top: 1px solid #e6e6e6; text-align: right; z-index: 999; }
+        .bottom .button-container { display: inline-block; line-height: 52px; padding-right: 15px; }
+        .bottom .button-container button { margin-left: 10px; }
+        /* 标签单行（U9）；禁止覆盖 Layui 默认 width / margin-left（U10） */
+        .layui-form-label { white-space: nowrap; }
+        /* 字段提示图标（U62） */
+        .field-tips { font-size: 14px; color: #5f5f5f; cursor: help; margin-left: 4px; vertical-align: middle; }
+        .field-tips:hover { color: var(--global-primary-color); }
         .layui-form-item .layui-input-inline { width: 200px; }
     </style>
 </head>
 <body>
 <div class="pear-container">
     <form class="layui-form" lay-filter="settings-form">
+        <div class="settings-body">
+            <div class="layui-card">
+                <div class="layui-card-body">
+                    <div class="layui-tab layui-tab-brief" lay-filter="settings-tab">
+                        <ul class="layui-tab-title">
+                            <li class="layui-this">显示设置</li>
+                        </ul>
+                        <div class="layui-tab-content">
+                            <div class="layui-tab-item layui-show">
+                                <div class="layui-form-item">
+                                    <label class="layui-form-label">每页条数<i class="layui-icon layui-icon-tips field-tips" data-tips="帖子列表每页显示条数，取值 5–100，默认 20。配置键 topics_per_page"></i></label>
+                                    <div class="layui-input-block">
+                                        <input type="number" name="topics_per_page"
+                                               value="{{ $configs['topics_per_page'] ?? 20 }}"
+                                               min="5" max="100" class="layui-input" style="width:150px;">
+                                    </div>
+                                </div>
 
-        {{-- 配置分组1（按 manifest 的 config_groups 划分） --}}
-        <div class="layui-card">
-            <div class="layui-card-header"><i class="fa fa-eye"></i> 显示设置</div>
-            <div class="layui-card-body">
-                <div class="layui-form-item">
-                    <label class="layui-form-label">每页条数</label>
-                    <div class="layui-input-block">
-                        <input type="number" name="topics_per_page"
-                               value="{{ $configs['topics_per_page'] ?? 20 }}"
-                               min="5" max="100" class="layui-input" style="width:120px;">
-                        <div class="layui-form-mid layui-word-aux">帖子列表每页显示条数</div>
-                    </div>
-                </div>
+                                {{-- 开关字段：说明只放名称右侧 tips，控件下方不放灰字（U60） --}}
+                                <div class="layui-form-item">
+                                    <label class="layui-form-label">发帖审核<i class="layui-icon layui-icon-tips field-tips" data-tips="开启后新发布的帖子需管理员审核才能在前台显示。配置键 topic_review"></i></label>
+                                    <div class="layui-input-block">
+                                        <input type="checkbox" name="topic_review" lay-skin="switch"
+                                               lay-text="开启|关闭"
+                                               {{ ($configs['topic_review'] ?? false) ? 'checked' : '' }}>
+                                    </div>
+                                </div>
 
-                {{-- 开关字段：使用 lay-skin="switch" --}}
-                <div class="layui-form-item">
-                    <label class="layui-form-label">发帖审核</label>
-                    <div class="layui-input-block">
-                        <input type="checkbox" name="topic_review" lay-skin="switch"
-                               lay-text="开启|关闭"
-                               {{ ($configs['topic_review'] ?? false) ? 'checked' : '' }}>
-                        <div class="layui-form-mid layui-word-aux">开启后新帖需审核才能显示</div>
-                    </div>
-                </div>
+                                <div class="layui-form-item">
+                                    <label class="layui-form-label">访问模式<i class="layui-icon layui-icon-tips field-tips" data-tips="路径前缀：与其他应用共用域名下的子路径；域名绑定：为该应用绑定独立域名。配置键 access_mode"></i></label>
+                                    <div class="layui-input-block">
+                                        <select name="access_mode">
+                                            <option value="path" {{ ($configs['access_mode'] ?? 'path') === 'path' ? 'selected' : '' }}>路径前缀</option>
+                                            <option value="domain" {{ ($configs['access_mode'] ?? 'domain') === 'domain' ? 'selected' : '' }}>域名绑定</option>
+                                        </select>
+                                    </div>
+                                </div>
 
-                {{-- 下拉框 --}}
-                <div class="layui-form-item">
-                    <label class="layui-form-label">访问模式</label>
-                    <div class="layui-input-block">
-                        <select name="access_mode">
-                            <option value="path" {{ ($configs['access_mode'] ?? 'path') === 'path' ? 'selected' : '' }}>路径前缀</option>
-                            <option value="domain" {{ ($configs['access_mode'] ?? 'path') === 'domain' ? 'selected' : '' }}>域名绑定</option>
-                        </select>
-                    </div>
-                </div>
-
-                {{-- 多行文本 --}}
-                <div class="layui-form-item">
-                    <label class="layui-form-label">违禁词列表</label>
-                    <div class="layui-input-block">
-                        <textarea name="banned_words" class="layui-textarea"
-                                  placeholder="每行一个违禁词">{{ $configs['banned_words'] ?? '' }}</textarea>
+                                <div class="layui-form-item">
+                                    <label class="layui-form-label">违禁词<i class="layui-icon layui-icon-tips field-tips" data-tips="每行一个违禁词，命中后帖子进入待审核状态。配置键 banned_words"></i></label>
+                                    <div class="layui-input-block">
+                                        <textarea name="banned_words" class="layui-textarea"
+                                                  placeholder="每行一个违禁词">{{ $configs['banned_words'] ?? '' }}</textarea>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
 
-        {{-- 提交按钮 --}}
-        <div style="padding: 20px 0; text-align: center;">
-            <button type="button" class="layui-btn layui-btn-lg" id="save-settings">
-                <i class="layui-icon layui-icon-ok"></i> 保存设置
-            </button>
+        {{-- 保存栏：设置页固定在底部（U57），不参与内容区滚动 --}}
+        <div class="bottom">
+            <div class="button-container">
+                <button type="button" class="layui-btn layui-btn-lg" id="save-settings">
+                    <i class="layui-icon layui-icon-ok"></i> 保存设置
+                </button>
+            </div>
         </div>
     </form>
 </div>
@@ -3279,7 +3292,7 @@ public function update(Request $request)
 <script src="{{ asset('CmsProUi/component/layui/layui.js') }}"></script>
 <script src="{{ asset('CmsProUi/component/pear/pear.js') }}"></script>
 <script>
-layui.use(['form', 'jquery', 'common'], function() {
+layui.use(['form', 'jquery', 'common', 'layer'], function() {
     var form = layui.form;
     var $ = layui.jquery;
     var layer = layui.layer;
@@ -3290,6 +3303,14 @@ layui.use(['form', 'jquery', 'common'], function() {
     });
 
     form.render();
+
+    // 字段提示：名称右侧图标悬停显示 data-tips（U62）
+    $(document).on('mouseenter', '.field-tips', function() {
+        var $icon = $(this);
+        layer.tips($icon.attr('data-tips'), $icon, { tips: [1, '#5f5f5f'], time: 8000, maxWidth: 320 });
+    }).on('mouseleave', '.field-tips', function() {
+        layer.closeAll('tips');
+    });
 
     // 开关字段名列表（checkbox 提交时不会出现在 serialize 中，需单独收集）
     var switchFields = ['topic_review', 'reply_review', 'allow_reward', 'points_enabled'];

@@ -30,6 +30,7 @@
 - 任何代码编写 → `{{RULES_ROOT}}/rules/01-CMSPRO开发规范.md`
 - 应用开发/架构分析 → `{{RULES_ROOT}}/rules/CmsPro-v5-应用开发文档.md`
 - 应用视图开发 → `{{RULES_ROOT}}/rules/应用视图规范.md`
+- 表单页 / 设置页（新建或改造）→ `{{RULES_ROOT}}/skills/app-acceptance/references/checklist-ui-consistency.md`（实现契约：U5–U11、U38–U43、U53–U62；U58/U60/U62 优先于规范旧写法）
 - UI 视觉与交互 → `{{RULES_ROOT}}/rules/CMSPRO-UI开发规范.md`
 - 疑难问题排查 → `{{RULES_ROOT}}/rules/CMSPRO-v5-应用开发常见问题.md`
 - 调整已有应用前，必读该应用 `app/Apps/{AppName}/doc/` 文档；修改后同步更新对应文档。

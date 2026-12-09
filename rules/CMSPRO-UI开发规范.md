@@ -547,7 +547,7 @@ font-family: Helvetica Neue, Helvetica, PingFang SC, Tahoma, Arial, sans-serif;
 
 #### 5.2.2 表单规范
 
-1. **标签**：使用 `layui-form-label`，文案控制在 **5 个汉字以内（建议 4 个汉字）**——label 内容区固定 80px，超出后最后一个汉字换行掉行；确需补充说明放字段下方辅助文字或 `placeholder`。样式层长标签通过 `white-space: nowrap` 保持单行兜底（见视图规范 3.3 节）。
+1. **标签**：使用 `layui-form-label`，文案控制在 **5 个汉字以内（建议 4 个汉字）**——label 内容区固定 80px，超出后最后一个汉字换行掉行；确需补充说明放**表单名称右侧提示图标 `field-tips` + `layer.tips`**（checklist U62），**禁止**在控件下方/右侧铺灰字（U60）；`placeholder` 仅作输入格式引导。样式层长标签通过 `white-space: nowrap` 保持单行兜底（见视图规范 3.3 节）。
 2. **必填校验**：使用 `lay-verify="required"`，禁止用 emoji 或星号以外的自定义标记。
 3. **占位符**：统一格式"请输入/请选择 + 字段名"。
 4. **禁用覆盖**：**禁止覆盖** Layui 表单组件的默认尺寸样式（`.layui-form-label` 的 `width`、`.layui-input-block` 的 `margin-left`），否则会导致 select 下拉面板定位偏移。
