@@ -26,13 +26,15 @@
 | 14 | 应用升级采用解压覆盖，新版本删除的旧文件残留 | `extractTo()` 只覆盖不删除，废弃文件残留并被 autoload 命中 | F59 | 功能完整性 |
 | 15 | 安装报错 50008：`Undefined array key "title"` | manifest 菜单项缺 `title`（典型为误声明 `type:"divider"`） | F60 | 功能完整性 |
 | 16 | Windows 正常但 Linux 报 `View not found` | 视图名层大小写错位（`FileViewFinder` 大小写敏感，与第 2 章同根因不同层） | C30、C31 | 兼容性 |
+| 24 | `layer.open` 的 `content` 传入原生 DOM 节点报 `d.parents is not a function` | `type:1` 的 `content` 直接传原生节点，layer 内部调用 `.parents()` 报错 | U66 | 界面一致性 |
+| 25 | 弹层内 Layui 下拉框选项被 `.layui-layer-content` 裁剪、看不到面板 | 弹层内容区 `overflow:auto` 裁剪控件内部绝对定位的下拉面板，缺 `lay-append-to="body"` | U67 | 界面一致性 |
 
 ## 二、反向索引：验收维度 → 涉及的常见问题章节
 
 | 维度清单 | 关联章节 | 专项条目 |
 |----------|----------|----------|
 | `checklist-functionality.md` | 1、2、3、4、5、6、7、8、9、12、14、15 | F59–F62（1.11 节） |
-| `checklist-ui-consistency.md` | 10、13 | U48–U50（2.10 节） |
+| `checklist-ui-consistency.md` | 10、13、24、25 | U48–U50（2.10 节）、U66–U67（2.12 节） |
 | `checklist-interaction.md` | 9 | I37、I38（3.7 节） |
 | `checklist-performance.md` | 11 | P8、P9、P10（4.2 节） |
 | `checklist-compatibility.md` | 2、7、16 | C30、C31（5.6 节） |

@@ -34,7 +34,7 @@
 - 任何代码编写 → `{{RULES_ROOT}}/rules/01-CMSPRO开发规范.md`
 - 应用开发/架构分析 → `{{RULES_ROOT}}/rules/CmsPro-v5-应用开发文档.md`
 - 应用视图开发 → `{{RULES_ROOT}}/rules/应用视图规范.md`
-- 表单页 / 设置页（新建或改造）→ `{{RULES_ROOT}}/skills/app-acceptance/references/checklist-ui-consistency.md`（实现契约：U5–U11、U38–U43、U53–U62；U58/U60/U62 优先于规范旧写法）
+- 表单页 / 设置页（新建或改造）→ `{{RULES_ROOT}}/skills/app-acceptance/references/checklist-ui-consistency.md`（实现契约：U5–U11、U38–U43、U53–U67；U58/U60/U62 优先于规范旧写法）
 - UI 视觉与交互 → `{{RULES_ROOT}}/rules/CMSPRO-UI开发规范.md`
 - 疑难问题排查 → `{{RULES_ROOT}}/rules/CMSPRO-v5-应用开发常见问题.md`
 - 调整已有应用前，必读该应用 `app/Apps/{AppName}/doc/` 文档；修改后同步更新对应文档。
@@ -54,6 +54,7 @@
 11. 表单标签文案控制在 5 个汉字以内（建议 4 个汉字）：`.layui-form-label` 内容区固定 80px，正文 14px 下约容纳 5 个汉字，第 6 个汉字必换行掉到第二行，影响 UI 渲染。文案精简为第一道防线（如「启用短信通知」→「短信通知」、「预约提交模板」→「提交模板」）；确需补充说明时，放到**表单名称右侧的提示图标 `field-tips`** 内、悬停用 `layer.tips` 展示（checklist U62），**禁止**在控件下方/右侧铺灰色小字（`layui-form-mid layui-word-aux`、`item-tips`、`hint-text`、`form-tips`）承载字段说明（U60 已废止该写法）；`placeholder` 仅作输入格式引导；`white-space: nowrap` 仅为样式兜底。详见 `{{RULES_ROOT}}/rules/应用视图规范.md` 3.3 节与 `{{RULES_ROOT}}/skills/app-acceptance/references/checklist-ui-consistency.md` U58/U60/U62。
 12. 表单类功能（新增/编辑/导入/配置等）一律以 `layer.open` 弹窗打开，禁止 `<a href>` / `location.href` 直接跳转表单整页——跳转后需浏览器返回，列表搜索条件、分页、滚动位置全部丢失，交互繁琐；弹窗交互闭环（关闭取消或保存提交）。弹窗尺寸优先大面积 `area: ['96%', '96%']`，简单小表单可用固定尺寸，但必须显式指定 `area`。详见 `{{RULES_ROOT}}/rules/应用视图规范.md` 第三章。
 13. 禁止裸跑长流程全量测试直到超时被强杀：曾发生 `php artisan test app/Apps/{AppName}/Tests` 超时被 `SIGTERM` 强杀后，`code/vendor` 被按字母序递归删除至一半（`autoload.php` 等丢失），项目不可引导；验证改动优先分文件/分组运行（`php artisan test <单文件>`、`--filter`），给足超时避免进程中断。`vendor` 被破坏时只能用 `cd code && composer install` 恢复（git 无法还原），恢复前不运行任何 PHP/测试命令。详见 `{{RULES_ROOT}}/rules/CMSPRO-v5-应用开发常见问题.md` 第 20 章（事故删除触发点未最终定位，勿杜撰根因）。
+14. **弹层内容与弹层内下拉（U66/U67）**：`layer.open({ type: 1 })` 的 `content` 必须传 Layui/jQuery 对象（`layui.jquery(el)`）、HTML 字符串或选择器，**禁止直接传原生 DOM 节点**（如 `el.bindDialog`），否则 layer 内部调用 `d.parents(...)` 抛 `Uncaught TypeError: d.parents is not a function`；凡位于 `layer.open` 弹层内的 Layui `<select>` 必须显式加 `lay-append-to="body"`，让下拉面板挂载到 `body` 并显示在弹层外，避免被 `.layui-layer-content` 的 `overflow: auto` 裁剪，禁止只靠强设 `overflow: visible` 绕过。详见 `{{RULES_ROOT}}/rules/应用视图规范.md` 3.6、`{{RULES_ROOT}}/rules/CMSPRO-UI开发规范.md` 5.2.3/5.5、`{{RULES_ROOT}}/rules/CMSPRO-v5-应用开发常见问题.md` 第 24/25 章与 `{{RULES_ROOT}}/skills/app-acceptance/references/checklist-ui-consistency.md`。
 
 ## 技能索引（位于规则包 `{{RULES_ROOT}}/skills/`，任务命中触发条件时读取对应 SKILL.md）
 

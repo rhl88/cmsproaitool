@@ -86,7 +86,7 @@
 | 任何代码编写                 | `rules/01-CMSPRO开发规范.md`               | 框架保护、日期时间、排查原则、Git 策略、文件编码 |
 | 应用开发 / 架构分析 / 优化   | `rules/CmsPro-v5-应用开发文档.md`          | 目录结构、manifest、数据库隔离、路由、钩子、安装卸载 |
 | 应用视图（后台页面）开发     | `rules/应用视图规范.md`                    | 列表页/表单页结构、Layui 模板、公共资源引用 |
-| 表单页 / 设置页（新建或改造） | `skills/app-acceptance/references/checklist-ui-consistency.md` | **实现契约**：U5–U11 布局、U38–U43 结构与按钮、U53–U62 Tab/弹窗/字段说明/图标；U58/U60/U62 优先于规范旧写法 |
+| 表单页 / 设置页（新建或改造） | `skills/app-acceptance/references/checklist-ui-consistency.md` | **实现契约**：U5–U11 布局、U38–U43 结构与按钮、U53–U67 Tab/弹窗/字段说明/图标/下拉框渲染与宽度/搜索表单单行/弹层传参与弹层内下拉 |
 | UI 视觉与交互                | `rules/CMSPRO-UI开发规范.md`               | 色彩/字体/图标/间距、组件、动效、可访问性   |
 | 排查已发生的疑难问题         | `rules/CMSPRO-v5-应用开发常见问题.md`      | 问题案例库（现象、根因、修复、验证、经验）  |
 | 通用编码行为                 | `rules/03-通用编码准则.md`                 | 编码前思考、简洁、精准修改、目标驱动        |
@@ -116,7 +116,9 @@
 10. **vendor 强保护——AI 禁止执行 composer 写操作**：禁止主动执行 `composer install` / `update` / `dump-autoload` / `require` / `remove` 等任何写入 `vendor` 的命令。被强杀中断的 `composer install` 会留下「已删旧包、未装完新包」中间态，vendor 直接损坏且不可引导（2026-11-23 / 11-24 两次事故根因：外部工具链的 composer install 被强杀，代码库内部无触发机制）。发现 vendor 异常（`autoload.php` 缺失、类找不到、artisan 无法启动）只能停手收集证据并报告用户，由**用户**执行 `cd code && composer install` 恢复，恢复前不运行任何 PHP/测试命令。测试优先分文件运行避免超时强杀。详见 `rules/01-CMSPRO开发规范.md` 「vendor 强保护」与 `rules/CMSPRO-v5-应用开发常见问题.md` 第 20 章。
 11. **`.exportignore` 目录项必须带尾部 `/`**：排除整个目录只能写 `.git/`、`Tests/`、`venv/`，写成 `.git`、`.git*`、`Tests` 会从「目录模式」退化为「文件模式」，**一个文件都排除不掉且不报错**（该解析器不支持通配符）。2026-11-26 已因 `.git` 写法导致 `CmsproFilemanager` / `CmsproNetdisk` / `CmsproSmtpmail` 三个应用的版本库被打进导出包（Netdisk 夹带 423 个 `.git` 文件）。框架侧已对 `.git/` 加硬性排除兜底（`AppInstallerService::isExcludedFromPackage()`，任意层级生效、不依赖配置），但**只兜 `.git/`**——`Tests/`、`venv/` 等仍须自己写对斜杠。发布前必须实物验证：`unzip -l 导出包.zip | grep '\.git/'` 无输出才算通过。详见 `rules/CmsPro-v5-应用开发文档.md` 第十六章「排除规则」与 `rules/CMSPRO-v5-应用开发常见问题.md` 第 21 章。
 12. **危险 Git 操作必须先经用户同意**：`git checkout HEAD -- .` / `git restore .` / `git reset --hard` / `git clean -f` / `git push --force` 等任何会丢弃或覆盖工作区、仓库状态或历史历史的命令，执行前必须向用户说明①完整命令②影响文件清单③后果是否可逆④更安全替代方案，取得明确同意后方可执行；`-- .` 与目录级宽泛还原属禁用形态，一律逐文件 + 逐次确认；批量回滚前先备份（`cp -r` / `git stash push --include-untracked`）。**并行协作场景下工作区默认包含他人未提交改动，任何回滚都会覆盖他人工作**。2026-11-30 已因 `git checkout HEAD -- .` 整体清空 NiurenInkblog 并行改动约 47 个文件（部分经编译缓存抢救）。详见 `rules/01-CMSPRO开发规范.md` 第 3 章「危险 Git 操作与破坏性命令审批」。
-13. **表单 UI（U58/U60/U62）**：表单标签文案 ≤5 个汉字；字段说明只由名称右侧 `field-tips` 图标悬停 `layer.tips` 承载，**禁止**在控件下方/右侧铺灰字（`layui-form-mid layui-word-aux`、`item-tips`、`hint-text`、`form-tips`）；设置页保存栏固定底部（U57）。新建或改造 `form.blade.php` / `settings/index.blade.php` 前必读 `skills/app-acceptance/references/checklist-ui-consistency.md`。
+13. **表单 UI（U9/U10/U58/U60/U62）**：表单标签文案 ≤5 个汉字；字段说明只由名称右侧 `field-tips` 图标悬停 `layer.tips` 承载，**禁止**在控件下方/右侧铺灰字（`layui-form-mid layui-word-aux`、`item-tips`、`hint-text`、`form-tips`）；存在 5 字标签、必填星号或问号图标时，标签统一宽度按 `rules/应用视图规范.md` 3.3 节成对设置（`label width + margin-right = input-block margin-left`，显式 `box-sizing: border-box`），禁止单边覆盖；设置页保存栏固定底部（U57）。新建或改造 `form.blade.php` / `settings/index.blade.php` 前必读 `skills/app-acceptance/references/checklist-ui-consistency.md`。
+14. **下拉框与搜索表单（U39/U52/U63/U64/U65）**：所有下拉框（含 JS/AJAX 动态填充 option）统一 Layui 渲染，禁止 `lay-ignore` 强制原生；动态填充 option 后重新 `form.render('select', filter)`，需要搜索时用 `lay-search`。下拉框显示文案（最长 option / 当前选中项）≤5 个汉字时，包裹容器固定 `width: 120px`（如状态、性别、分类名称）；列表搜索表单所有筛选项与查询/重置按钮保持同一行不换行（推荐单行 flex `flex-wrap: nowrap` + `overflow: visible`；禁止搜索行及祖先使用 `overflow-x: auto` / `overflow: auto` / `overflow: hidden`，否则会裁剪 Layui 下拉选项面板）。详见 `rules/应用视图规范.md` 2.1 与 `skills/app-acceptance/references/checklist-ui-consistency.md`。
+15. **弹层内容与弹层内下拉（U66/U67）**：`layer.open({ type: 1 })` 的 `content` 必须传 Layui/jQuery 对象（`layui.jquery(el)`）、HTML 字符串或选择器，**禁止直接传原生 DOM 节点**（如 `el.bindDialog`），否则 layer 内部调用 `d.parents(...)` 抛 `Uncaught TypeError: d.parents is not a function`；凡位于 `layer.open` 弹层内的 Layui `<select>` 必须显式加 `lay-append-to="body"`，让下拉面板挂载到 `body` 并显示在弹层外，避免被 `.layui-layer-content` 的 `overflow: auto` 裁剪，禁止只靠强设 `overflow: visible` 绕过。详见 `rules/应用视图规范.md` 3.6、`rules/CMSPRO-UI开发规范.md` 5.2.3/5.5、`rules/CMSPRO-v5-应用开发常见问题.md` 第 24/25 章与 `skills/app-acceptance/references/checklist-ui-consistency.md`。
 
 ***
 
@@ -129,6 +131,7 @@
 | `app-technical-analysis`   | 开发/创建应用、分析应用架构/性能瓶颈/可扩展性/设计缺陷、提出优化改进建议   |
 | `app-maintenance`          | 已有应用的日常维护、问题修复、功能调整、性能优化、升级发布                |
 | `app-acceptance`           | 应用开发完成/发版前/升级后的六维度验收，输出结构化验收报告                |
+| `app-publish`              | 发布/推送应用到 GitHub 与 Gitee 双远程、初始化应用仓库时（新建仓库必须写入简介、主页与 topics） |
 | `laravel-testing`          | 为 CMSPRO 应用编写测试、验证接口/业务逻辑（替代 curl 手工测试）           |
 | `database-change-management` | 任何涉及数据库结构或数据变更的程序修改（SQL 升级脚本、回滚方案）        |
 | `dev-standards`            | 编写任何代码时的通用开发规范（命名、结构、安全、性能等）                  |
@@ -173,6 +176,7 @@
     ├── app-technical-analysis/
     ├── app-maintenance/
     ├── app-acceptance/
+    ├── app-publish/
     ├── laravel-testing/
     ├── database-change-management/
     ├── dev-standards/

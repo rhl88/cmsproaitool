@@ -461,7 +461,7 @@ font-family: Helvetica Neue, Helvetica, PingFang SC, Tahoma, Arial, sans-serif;
 
 1. **栅格系统**：使用 Layui 栅格（`layui-row` / `layui-col-md*`）进行响应式布局。
 2. **卡片化**：内容以 `layui-card` 组织，搜索区、表格区、表单区各自成卡。
-3. **对齐**：表单标签右对齐、输入框左对齐，保持纵向对齐一致。
+3. **对齐**：表单标签左对齐（必填星号、`field-tips` 图标紧跟文案），输入控件左对齐，同页标签宽度与控件起始位置统一。
 4. **留白**：保持适度留白，避免内容拥挤；禁止大面积空白或过度堆叠。
 5. **圆角统一**：所有卡片、输入框、按钮统一使用 `var(--global-border-radius)`（4px）。
 
@@ -547,10 +547,10 @@ font-family: Helvetica Neue, Helvetica, PingFang SC, Tahoma, Arial, sans-serif;
 
 #### 5.2.2 表单规范
 
-1. **标签**：使用 `layui-form-label`，文案控制在 **5 个汉字以内（建议 4 个汉字）**——label 内容区固定 80px，超出后最后一个汉字换行掉行；确需补充说明放**表单名称右侧提示图标 `field-tips` + `layer.tips`**（checklist U62），**禁止**在控件下方/右侧铺灰字（U60）；`placeholder` 仅作输入格式引导。样式层长标签通过 `white-space: nowrap` 保持单行兜底（见视图规范 3.3 节）。
+1. **标签**：使用 `layui-form-label`，文案控制在 **5 个汉字以内（建议 4 个汉字）**——Layui 默认布局约容纳 5 个汉字，含必填星号 / `field-tips` 图标或页面全局 `box-sizing: border-box` 时可用宽度更窄，容易换行或压到控件；确需补充说明放**表单名称右侧提示图标 `field-tips` + `layer.tips`**（checklist U62），**禁止**在控件下方/右侧铺灰字（U60）；`placeholder` 仅作输入格式引导。样式层先以 `white-space: nowrap` 保证单行；有 5 字标签、星号或问号图标时，按视图规范 3.3 节「统一宽度方案」成对设置标签宽度、右间距与 `.layui-input-block` 左边距（如 `130px + 15px = 145px`）。
 2. **必填校验**：使用 `lay-verify="required"`，禁止用 emoji 或星号以外的自定义标记。
 3. **占位符**：统一格式"请输入/请选择 + 字段名"。
-4. **禁用覆盖**：**禁止覆盖** Layui 表单组件的默认尺寸样式（`.layui-form-label` 的 `width`、`.layui-input-block` 的 `margin-left`），否则会导致 select 下拉面板定位偏移。
+4. **尺寸配套（禁止单边覆盖）**：**禁止** `width: unset`、只改 `.layui-form-label` 的 `width` 不同步 `.layui-input-block` 的 `margin-left`、或按单个字段随意设宽。允许在应用 / 页面作用域内统一加宽标签，但必须满足 `label width + label margin-right = input-block margin-left`，显式 `box-sizing: border-box`，嵌套项单独配套，并实测 select 下拉面板、laydate 与 tips 图标无偏移遮挡。
 5. **输入框**：统一 `layui-input`，圆角由 `var(--global-border-radius)` 控制。
 
 #### 5.2.3 表单控件
@@ -569,6 +569,9 @@ font-family: Helvetica Neue, Helvetica, PingFang SC, Tahoma, Arial, sans-serif;
 
 - 页面初始化后必须调用 `form.render()`（或按类型 `form.render('select')` / `form.render('radio')` 等）；异步插入的控件需在插入后重新 `form.render()`。
 - 禁止用原生 `<select>`、原生 `<input type="radio">`、裸 `<input type="file">` 直接暴露在页面上而不经 Layui 渲染。
+- **动态选项下拉同样使用 Layui 渲染**：JS/AJAX 动态填充 option 的 select 禁止使用 `lay-ignore` 强制原生渲染（避免同页 Layui 下拉与原生下拉视觉不一致）；填充 option 完成后重新调用 `form.render('select', filter)`，确保选项同步且无重复 DOM；需要搜索时使用 `lay-search`。
+- **下拉容器宽度**：下拉框显示文案（最长 option / 当前选中项）不超过 5 个汉字时，直接包裹下拉框的容器（搜索区 `.layui-input-inline`、表单 `.layui-input-block`）固定 `width: 120px`（如状态、性别、分类名称；`box-sizing: border-box`）；超过 5 个汉字的下拉框按内容加宽（如 150–180px，搜索区可按需 160–220px），不得撑满整列或随意设宽。
+- **弹层内的下拉框必须挂载到 body（U67）**：凡位于 `layer.open` 弹层内（片段弹层、iframe 表单弹层等）的 Layui select，必须在 `<select>` 上显式加 `lay-append-to="body"`，由 Layui 将下拉面板挂到 `body` 并按控件定位、显示在弹层容器之外，避免被 `.layui-layer-content` 的 `overflow: auto` 裁剪；`form.render('select')` / `form.render('select', filter)` 照常调用。禁止只靠给弹层内容区强设 `overflow: visible` 绕过（内容超高时失去滚动能力）。
 - **必须运行时目视确认**：下拉框有 Layui 箭头与面板、单选/复选为 Layui 样式、文件选择有「选择文件」按钮样式。静态读代码判断「写了 `form.render()`」不能替代目视。
 
 **日期区间（强制）**：需要「开始日期—结束日期」时，必须使用 Layui 日期范围选择单框，禁止放两个独立日期框。
@@ -594,26 +597,20 @@ laydate.render({ elem: '#date-range', range: '~' });   // range: '~' 或 range: 
 
 ```html
 <form class="layui-form" action="">
-    <div class="layui-inline">
-        <div class="layui-input-inline">
+    <div style="display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; overflow: visible;">
+        <div class="layui-input-inline" style="width: 200px; margin-right: 0;">
             <input type="text" name="keyword" placeholder="商品名称" class="layui-input" autocomplete="off">
         </div>
-    </div>
-    <div class="layui-inline">
-        <div class="layui-input-inline">
-            <select name="status">
+        <div class="layui-input-inline" style="width: 120px; margin-right: 0;">
+            <select name="status" lay-search>
                 <option value="">全部状态</option>
                 <option value="1">上架</option>
                 <option value="0">下架</option>
             </select>
         </div>
-    </div>
-    <div class="layui-inline">
-        <div class="layui-input-inline" style="width: 220px;">
+        <div class="layui-input-inline" style="width: 220px; margin-right: 0;">
             <input type="text" name="date_range" id="date-range" placeholder="开始日期 - 结束日期" class="layui-input" autocomplete="off">
         </div>
-    </div>
-    <div class="layui-inline">
         <button class="layui-btn layui-btn-sm" lay-submit lay-filter="query">
             <i class="layui-icon layui-icon-search"></i> 查询
         </button>
@@ -626,6 +623,9 @@ laydate.render({ elem: '#date-range', range: '~' });   // range: '~' 或 range: 
 
 - 字段含义由 `placeholder` 或下拉框首个「全部 XXX」选项表达，不靠左侧标签文字。
 - 查询 / 重置按钮与筛选控件同排，不单独占行。
+- 下拉框显示文案（最长 option / 当前选中项）不超过 5 个汉字时，容器固定 `width: 120px`（如状态、性别、分类名称）；较长下拉按内容加宽，不得撑满整列。
+- 搜索表单所有筛选项与查询/重置按钮保持同一行显示，不换行；推荐单行 flex 布局（`display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; overflow: visible;`），禁止用 `layui-col-md*` 让每项占列折行，窄屏不得逐项换行。**禁止在搜索行或其祖先容器设置 `overflow-x: auto` / `overflow: auto` / `overflow: hidden`**：另一轴会被计算为 `auto` 并裁剪 Layui 下拉的绝对定位选项面板，导致点击下拉只出现滚动条而选项不可见；空间不足时保持 `overflow: visible`。
+- 下拉框（含 AJAX 动态填充 option）统一 Layui 渲染，禁止 `lay-ignore`；异步填充 option 后重新 `form.render('select', filter)`（U39/U63）。
 - 正例：`CmsproPointshop Views/Admin/goods/index.blade.php`（商品名称输入框 + 分类 / 商品类型 / 价格类型 / 状态四个下拉 + 按钮同排，全程无 `layui-form-label`）。
 
 #### 5.2.5 表单固定操作栏（强制）
@@ -766,6 +766,8 @@ form.on('switch(modelStatus)', function(obj) {
 - 提示信息使用 `layer.msg` 内置图标（`icon: 1/2/3`），**禁止用 emoji**。
 - iframe 弹窗必须显式指定尺寸：功能表单（新增/编辑等）优先大面积 `area: ['96%', '96%']`，简单小表单可用固定尺寸（如 `area: ['550px', '450px']`）；新增/编辑等表单类功能禁止 `<a href>` 跳转表单整页，一律 `layer.open` 弹窗打开（见视图规范 第三章）。
 - 表单弹窗遵循"固定底部按钮栏 + 内容区滚动"布局（见视图规范 3.2 节）。
+- **`layer.open` 的 `content` 禁止直接传原生 DOM 节点（U66）**：`type: 1` 复用隐藏容器或页面已有节点时，必须用 `layui.jquery(el)` / `$(selector)` 包装，或改传 HTML 字符串 / 选择器；原生节点没有 `.parents()` 方法，Layui layer 内部调用会抛 `Uncaught TypeError: d.parents is not a function`，弹层无法打开。
+- **弹层内的 Layui 下拉框必须加 `lay-append-to="body"`（U67）**：弹层默认 `.layui-layer-content { overflow: auto }`，下拉面板若留在弹层内部会被裁剪遮挡；加该属性后下拉面板挂载到 `body`、定位在控件下方并显示在弹层外，选中后仍写入原 select 并随表单提交（见视图规范 3.6 节）。
 
 ### 5.6 徽标与状态（Badge）
 
@@ -881,7 +883,7 @@ CMSPRO 的设计语言定位为：**专业、克制、高效、一致**的企业
 | 引入色板外随机颜色 | 自定义颜色必须取自语义色板 |
 | 自定义字体族 | 统一使用系统字体栈 |
 | 引入外部字体/CDN | 见第七章 |
-| 覆盖 Layui 组件默认尺寸 | 破坏 select 定位等 |
+| 单边覆盖 Layui 表单尺寸 | width 与 margin-left 不配套，破坏 select 定位、标签挤压控件 |
 | 无层级的大字号堆砌 | 遵循字号规范 |
 | 花哨动画/装饰 | 动效仅用于反馈 |
 | 同一功能多图标 | 全局统一图标语义 |
@@ -1031,16 +1033,18 @@ $content.find('pre code').each(function(i, block) {
 - [ ] 按钮使用 `layui-btn` 系列类名，尺寸语义正确。
 - [ ] 列表工具栏按钮为 `layui-btn-sm`，未使用 `layui-btn-lg` 或默认尺寸（见 5.1.2）。
 - [ ] 表格行内操作列按钮为 `layui-btn-xs` 且不带图标（纯文字「编辑」「删除」）。
-- [ ] 表单使用 `layui-form` 结构，未覆盖 `.layui-form-label` 的 `width` 和 `.layui-input-block` 的 `margin-left`。
-- [ ] 表单控件（下拉、单选、复选、开关、单行文本、文件选择）均由 Layui 渲染成功，已运行时目视确认（见 5.2.3）。
-- [ ] 列表页搜索区为控件直接平铺（`layui-inline > layui-input-inline`），无 `layui-form-label`，查询/重置与筛选控件同排（见 5.2.4）。
+- [ ] 表单使用 `layui-form` 结构；未单边覆盖 `.layui-form-label` 的 `width` / `.layui-input-block` 的 `margin-left`，如统一加宽则满足 `width + margin-right = margin-left` 且 select / laydate 实测无偏移（见 5.2.2）。
+- [ ] 表单控件（下拉、单选、复选、开关、单行文本、文件选择）均由 Layui 渲染成功，已运行时目视确认（见 5.2.3）；动态填充 option 的下拉框无 `lay-ignore` 且填充后已重新 `form.render('select', filter)`
+- [ ] 下拉框显示文案 ≤5 个汉字的容器固定 `width: 120px`（如状态、性别、分类名称），较长下拉按内容加宽（见 5.2.3/5.2.4）
+- [ ] 列表页搜索区为控件直接平铺（`layui-inline > layui-input-inline`），无 `layui-form-label`，查询/重置与筛选控件同排（见 5.2.4）
+- [ ] 列表搜索表单所有筛选项与查询/重置按钮保持同一行不换行（推荐单行 flex、`flex-wrap: nowrap` + `overflow: visible`；禁止搜索行及祖先 `overflow-x: auto` / `overflow: auto` / `overflow: hidden`，点击每个下拉确认选项面板正常展开；见 5.2.4）
 - [ ] 开始/结束日期使用 Layui 范围选择单框（`range: '~'`），未使用两个独立日期框（见 5.2.3）。
 - [ ] 表格配置含 `skin: false`、完整 `page` 对象、至少一列弹性列。
 - [ ] 弹窗提示使用 `layer.msg` 内置图标（icon: 1/2/3）。
 - [ ] 表单弹窗遵循固定底部按钮栏布局（`.bottom` 无 `padding`/`line-height`，含 `.button-container` 且其无上下 `padding`），已滚动实测按钮始终在右下角且垂直居中（见 5.2.5）。
 - [ ] 应用具备独立「应用设置」菜单与设置页，设置项按表单功能做 Tab 归类（见 5.9）。
 - [ ] 应用设置页「保存设置」按钮固定底部可见，内容区留出 `padding-bottom`（见 5.9）。
-- [ ] 长表单标签使用 `white-space: nowrap`，且标签文案不超过 5 个汉字（建议 4 个汉字）。
+- [ ] 表单标签使用 `white-space: nowrap` 保持单行，文案不超过 5 个汉字（建议 4 个汉字）；5 字标签、必填星号或 `field-tips` 图标场景已按统一宽度方案对齐，无拥挤或换行。
 
 #### 本地化规范
 - [ ] 页面中不存在外部 CDN/远程资源引用。

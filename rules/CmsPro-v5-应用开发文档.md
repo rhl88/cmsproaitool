@@ -1,6 +1,6 @@
 # CmsPro 应用开发文档
 
-> 版本：1.11 | 更新日期：2026-10-08
+> 版本：1.12 | 更新日期：2026-12-25
 > 适用系统：CmsPro v5.0.0+
 
 ***
@@ -952,6 +952,27 @@ Views/
 
 > **⚠️ 大小写敏感陷阱（Windows 开发 / Linux 部署）**：视图名与磁盘目录名大小写不一致时，Windows 下正常渲染，导出到 Linux 主机后报 `InvalidArgumentException: View [...] not found`（500），且**只炸被错位的那几个页面**，本地无法复现。视图不走 PSR-4 自动加载而由 `FileViewFinder` 解析，因此第四章的命名空间 / 路径类问题排查方法（对应常见问题第 2 章）查不出此问题。端目录统一 PascalCase（`Admin`/`User`/`Home`），功能模块目录统一小写复数（`posts`/`comments`），禁止同一目录下混用大小写风格；Windows 下纯大小写重命名须两步（先改临时名再改目标名）。上线前用大小写敏感的全量比对脚本核对**视图名与 PSR-4 类名两层**，问题现场、修复步骤与可直接复用的审计脚本详见 [CMSPRO-v5-应用开发常见问题.md](./CMSPRO-v5-应用开发常见问题.md) 第 16 章。
 
+### 静态 HTML 单页与开发模式文件路径提示
+
+维护工具开启「开发模式」（环境变量 `APP_DEV_MODE=true`）后，框架 `DevViewPathBanner` 全局中间件会在完整 HTML 页面（含 `<body>` 且 Content-Type 为 HTML）顶部显示「当前文件路径」提示条：点击路径文本复制纯路径，点最右侧 × 仅关闭当前页提示。源文件路径按以下规则确定：
+
+- **Blade 视图页面**：中间件自动捕获页面主视图路径，应用无需任何代码；
+- **直接输出静态 HTML 的页面**（如读取 `Assets/index.html` 后直接 `return response($html)`，不经过 Blade 视图渲染）：在控制器返回响应前调用一行 `dev_view_path($file);` 声明源文件绝对路径，由框架统一在开发模式开启时注入提示条；**不要**在应用内自行复制提示条样式，也**不要**读取 `APP_DEV_MODE` 手工注入：
+
+```php
+$file = dirname(__DIR__, 2) . '/Assets/index.html';
+$html = (string) file_get_contents($file);
+// ... 占位符替换 ...
+dev_view_path($file);   // 声明源文件路径，开发模式提示条由框架注入
+return response($html, 200, ['Content-Type' => 'text/html; charset=utf-8']);
+```
+
+- **单页内切换模块**（如工作台在「任务」与多个拓展模块之间切换）时，提示条脚本统一暴露 `window.CmsProDevViewPath`，由应用自行更新显示与复制路径：
+  - `window.CmsProDevViewPath.basePath()`：声明时的基准路径（如 `app\Apps\CmsproWorkbench\Assets\index.html`）；
+  - `window.CmsProDevViewPath.set(path)`：将当前显示与复制内容更新为 `path`，不传或传空则回退基准路径。
+
+开发模式关闭时中间件在 `handle()` 第一行直接透传：不注册视图监听器、不修改响应，生产环境零输出、零额外开销。接入方式仅为声明源文件路径与（必要时）调用 `set()`，提示条样式、复制、关闭等交互由框架统一维护。
+
 ### 表单页的两种实现模式
 
 `form.blade.php` 有两种落地方式，按表单复杂度择一，**同一应用内保持风格一致**：
@@ -1062,6 +1083,8 @@ function openForm(row) {
 > - 隐藏容器内若含 Layui `laytpl` 模板（`<script type="text/html">`），必须用 `@verbatim ... @endverbatim` 包裹，否则 `{{ }}` 会被 Blade 抢先解析。
 > - `@include` 只是把片段文本拼进主页面，片段内的 JS 仍在主页面作用域执行，不要重复 `layui.use`。
 > - 一个模块有多个弹层（如列表 + 分类管理）时，可在同一个 `form.blade.php` 内放多个隐藏容器，或拆为 `form.blade.php` + `category-form.blade.php`，由 index 分别 `@include`。
+> - **`layer.open({ type: 1 })` 的 `content` 禁止传原生 DOM 节点**：复用页面隐藏容器（含 JS 持有的 `el.xxx` 节点）时必须传 `layui.jquery(el.xxx)`、`$('#xxxFormTpl')` 或 `$('#xxxFormTpl').html()`；直接传 `el.xxx` 会因 layer 内部调用 `d.parents(...)` 抛 `Uncaught TypeError: d.parents is not a function`，弹层打不开（checklist U66）。
+> - **弹层内的 Layui 下拉框必须加 `lay-append-to="body"`**：`<select lay-filter="xxx" lay-append-to="body">`，让 Layui 把下拉面板挂载到 `body`、按控件定位并显示在弹层外，避免被 `.layui-layer-content` 的 `overflow: auto` 裁剪；`form.render('select', filter)` 仍照常调用，不要通过给弹层内容区强设 `overflow: visible` 绕过（checklist U67、视图规范 3.6）。
 
 ### 使用后台布局
 
@@ -3215,8 +3238,16 @@ public function update(Request $request)
             background: #fff; border-top: 1px solid #e6e6e6; text-align: right; z-index: 999; }
         .bottom .button-container { display: inline-block; line-height: 52px; padding-right: 15px; }
         .bottom .button-container button { margin-left: 10px; }
-        /* 标签单行（U9）；禁止覆盖 Layui 默认 width / margin-left（U10） */
-        .layui-form-label { white-space: nowrap; }
+        /* 标签单行 + 统一宽度（U9/U10）：label width + margin-right = input-block margin-left；
+           全页标签均 ≤4 字且无必填星号/问号图标时，可仅保留 white-space: nowrap 使用 Layui 默认尺寸 */
+        .layui-form .layui-form-label {
+            box-sizing: border-box;
+            width: 130px;
+            margin-right: 15px;
+            white-space: nowrap;
+            text-align: left;
+        }
+        .layui-form .layui-input-block { margin-left: 145px; }
         /* 字段提示图标（U62） */
         .field-tips { font-size: 14px; color: #5f5f5f; cursor: help; margin-left: 4px; vertical-align: middle; }
         .field-tips:hover { color: var(--global-primary-color); }

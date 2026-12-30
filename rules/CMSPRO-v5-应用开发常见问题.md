@@ -1117,6 +1117,129 @@ withFreshToken(function () {
 
 ***
 
+## 23. 列表搜索行设置 `overflow-x: auto` 后 Layui 下拉点击无选项、只出现滚动条
+
+### 现象
+
+列表页顶部搜索区改成单行 flex 后，所有 Layui 下拉点击都看不到选项面板；搜索行最右侧出现一条细滚动条，下拉箭头变成展开态，但选项不显示。
+
+### 根因
+
+1. 搜索行内联样式写了 `display:flex; flex-wrap:nowrap; overflow-x:auto;`。
+2. CSS 规范规定：只要一轴设为 `auto` / `scroll` / `hidden`，另一轴的 `visible` 会被计算为 `auto`。因此 `overflow-x:auto` 实际让搜索行也成为纵向裁剪容器。
+3. Layui 下拉面板 `.layui-form-select dl` 是 `position:absolute; top:42px; z-index:899`，高度超出约 38px 的搜索行，被祖先的裁剪区域截掉；点击后只会撑出滚动条。
+4. 与 U64 的 `width:120px` 无关：120px 只控制下拉触发器宽度，不会导致选项面板不可见。
+
+### 修复方案
+
+- 所有列表页搜索行改为 `overflow: visible;`，保留 `display:flex; flex-wrap:nowrap; align-items:center; gap:10px;`。
+- 同步更新验收清单 U65、UI 规范 5.2.4、视图规范 2.1 与 `AGENTS.md` / `.trae/rules/CMSPRO.md`：明确禁止在搜索行或其祖先设置 `overflow-x:auto` / `overflow:auto` / `overflow:hidden`。
+- 自动化测试断言 11 个列表页搜索表单包含 `overflow: visible` 且不含 `overflow-x: auto`。
+
+### 验证
+
+- `php artisan test app/Apps/CmsproDormitory/Tests`：52 passed（1402 assertions）。
+- 浏览器强制刷新后点击 `rooms` 等列表页每个搜索下拉，选项面板正常展开，右侧不再出现滚动条。
+
+### 通用经验
+
+- **Layui 下拉面板是绝对定位在控件内部，任何祖先的 `overflow` 非 `visible` 都可能裁剪它**；不仅仅是 `overflow:hidden`，`overflow-x:auto` 同样会隐式裁剪纵向。
+- 验收「单行搜索」不能只检查不换行，必须实际点击搜索区每一个下拉确认面板展开；静态检查同时禁止 `overflow-x:auto`。
+- 不要先怀疑「宽度 120px 导致选项被挤掉」，先看触发点击后容器是否出现滚动条——出现滚动条即说明是裁剪问题。
+
+***
+
+## 24. `layer.open` 的 `content` 传入原生 DOM 节点报 `d.parents is not a function`
+
+### 现象
+
+点击列表页「添加电脑」等弹层入口时弹层不出现，浏览器控制台报：
+
+```
+layui.js:1 Uncaught TypeError: d.parents is not a function
+    at t.pt.vessel (layui.js:...)
+    at t.pt.creat (layui.js:...)
+    at v.open (layui.js:...)
+    at openBindDialog (...)
+```
+
+### 根因
+
+`layer.open({ type: 1, content: el.bindDialog })` 中 `el.bindDialog` 是原生 DOM 节点；Layui layer 在 `vessel` 阶段对内容对象调用 `d.parents(...)`（原生 DOM 没有 `.parents()`，jQuery/layui 对象才有），因此在创建弹层 DOM 结构时直接抛错。
+
+### 修复方案
+
+复用页面隐藏容器或页面已有 DOM 时，`content` 必须传 Layui/jQuery 对象、HTML 字符串或选择器：
+
+```javascript
+// 反例
+content: el.bindDialog
+
+// 正例
+content: layui.jquery(el.bindDialog)
+
+// 或由 layer 直接接管选择器/HTML 字符串
+content: $('#bindDialog')
+content: $('#bindFormTpl').html()
+```
+
+- 应用内全部 `layer.open({ type: 1, content: ... })` 统一排查：`content` 传原生节点（如 `el.xxx`、`document.getElementById(...)`）的一律包装为 `layui.jquery(el.xxx)`。
+- 修复涉及多处同类弹层时（如 `Views/Admin/devices/index.blade.php` 与 `Assets/js/files.js` 的上传、编辑弹层），一并修正并加静态回归断言：禁止 `content: el.` 形式，必须匹配 `content: layui.jquery(...)`。
+
+### 验证
+
+- `php artisan test app/Apps/CmsproMycomputer/Tests/Feature/MycomputerAcceptanceTest.php` 通过（含弹层传参断言）。
+- 浏览器强制刷新后逐个点击弹层入口，弹层正常打开且控制台无 `d.parents is not a function`。
+
+### 通用经验
+
+- **`layer.open` 的 `content` 不是「任何能显示的东西」都能传**：原生 DOM 节点必须包成 `layui.jquery(el)`，或者直接传 HTML 字符串 / 选择器。
+- 看到控制台报 `d.parents is not a function`，优先检查 `layer.open` 的 `content` 参数类型，不要从 layui.js 压缩代码或路由层排查。
+- 关闭回调 `end` 把原容器还回 `document.body` 的复用弹层，每次重新打开仍必须用 `layui.jquery(el)` 包装。
+
+***
+
+## 25. 弹层内 Layui 下拉框选项被 `.layui-layer-content` 裁剪、看不到面板
+
+### 现象
+
+弹层（如「添加电脑」）内的目标系统下拉框可以点开，但选项列表不显示或只显示一部分，被弹层容器下沿遮挡；弹层内容本身没有下拉选项。
+
+### 根因
+
+1. `layer.open` 的弹层内容区 `.layui-layer-page .layui-layer-content { overflow: auto; }` 是裁剪容器。
+2. Layui select 默认把 `.layui-form-select` 的下拉面板以 `position: absolute` 渲染在控件内部，选项列表天然超出约 40px 高的控件区域；超出弹层边界的部分被 `overflow: auto` 截掉。
+
+### 修复方案
+
+给弹层内需要完整显示选项的 Layui `<select>` 加 Layui 原生属性 `lay-append-to="body"`：
+
+```html
+<select id="bindPlatform" name="platform" lay-filter="bindPlatform" lay-append-to="body" aria-label="选择目标系统">
+    <option value="windows">Windows</option>
+    <option value="linux">Linux</option>
+    <option value="macos">macOS</option>
+</select>
+```
+
+- Layui 检测到该属性后把下拉面板挂载到 `document.body`，按控件位置定位，面板显示在弹层之外，不再被 `.layui-layer-content` 裁剪；选择后值仍写入原 select 并参与 `form.render` / 表单提交。
+- `form.render('select')`、`form.render('select', filter)` 照常调用，无需额外 JS。
+- **不要**给弹层内容区强设 `overflow: visible` 作为长期方案：弹层正文较高时（如生成绑定码后的命令列表）会失去内部滚动，小屏下弹层底部无法访问；且只解决当前弹层，其他弹层仍会复现。
+- 排查同页其他弹层内 select，一并补 `lay-append-to="body"`。
+
+### 验证
+
+- `php artisan test app/Apps/CmsproMycomputer/Tests/Feature/MycomputerAcceptanceTest.php` 通过（含 `lay-append-to="body"` 断言）。
+- 浏览器强制刷新后打开弹层，点击「目标系统」下拉框：选项面板完整显示在弹层边界之外，不被遮挡；选择平台后生成绑定码 / 提交表单，读取到的平台值正确。
+
+### 通用经验
+
+- **Layui 下拉面板在弹层内被裁剪，不是宽度或 z-index 问题，而是祖先 `.layui-layer-content` 的 `overflow: auto` 裁剪**；先确认面板 DOM 在不在、选项是否已渲染，再定位裁剪容器。
+- 弹层内下拉统一使用 `lay-append-to="body"` 把面板挂到 body，是比修改弹层 overflow 更稳妥的原生方案。
+- 验收弹层表单时必须逐个点击弹层内下拉确认面板完整可见（U67），不能只看静态 HTML；同时检查 `layer.open` 的 `content` 类型（U66）与弹层内 select 属性。
+
+***
+
 ## 追加模板
 
 新问题追加时复制本节，填写即可：

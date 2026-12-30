@@ -213,9 +213,21 @@ description: "CMSPRO 应用验收技能。基于三份规范文档与《CMSPRO-v
 
 - [ ] 列表页搜索区是否为控件直接平铺（U55）：搜索 form 内无 `layui-form-label` 字段名，控件靠 placeholder/默认 option 表达含义，查询/重置按钮同排，整块搜索区不因「表单名+控件」折成多行
 
+- [ ] 所有下拉框是否统一 Layui 渲染（U39/U52/U63）：全视图无 `lay-ignore`，JS/AJAX 动态填充 option 后已重新调用 `form.render('select', filter)`，页面目视均为 Layui 样式、选项完整、无重复面板
+
+- [ ] 下拉框容器宽度是否合规（U64）：下拉显示文案 ≤5 个汉字的容器固定 `width: 120px`（如状态、性别、分类名称），较长下拉按内容加宽；页面目视 120px 下拉显示完整不截断
+
+- [ ] 列表搜索表单是否同一行不换行（U65）：所有筛选项与查询/重置按钮同一行，无折行；推荐单行 flex（`flex-wrap: nowrap` + `overflow: visible`），并实际点击每个搜索下拉确认选项面板完整展开；搜索行及祖先禁止 `overflow-x: auto` / `overflow: auto` / `overflow: hidden`（会把另一轴计算为 auto 裁剪 Layui 下拉）
+
+- [ ] 弹层内容传参是否正确（U66）：`layer.open({ type: 1 })` 的 `content` 必须传 Layui/jQuery 对象（`layui.jquery(el)`）、HTML 字符串或选择器，禁止直接传原生 DOM 节点（否则报 `d.parents is not a function`）；实际点击每个弹层入口确认弹层正常打开且控制台无报错
+
+- [ ] 弹层内下拉是否显示在弹层外（U67）：弹层内所有 Layui `<select>` 已加 `lay-append-to="body"`，选项面板挂载到 `body`、不被 `.layui-layer-content` 裁剪；实际点击弹层内每个下拉确认选项完整可见、选择值正确回填并随表单提交（禁止仅靠给弹层内容区强设 `overflow: visible` 绕过）
+
 - [ ] 搜索的日期区间是否用 Layui 范围选择（U56）：开始/结束日期共用一个输入框 + `laydate.render({ range: '~' })`，点击弹双月范围面板；不得并排两个独立日期输入框各渲染一次 laydate
 
 - [ ] 应用设置页保存按钮是否固定在页面底部（U57）：滚动到顶/中/底目视「保存设置」始终贴底可见（推荐居右），内容末尾留白未被遮挡；按钮移出 form 时须验证保存数据完整
+
+- [ ] 表单标签宽度与对齐是否统一（U9/U10）：存在 5 字标签、必填星号或 `field-tips` 图标时，应用/页面内统一设置 `label width + margin-right = input-block margin-left`（如 `130px + 15px = 145px`，`box-sizing: border-box`、`text-align: left`），无 `width: unset`、无单边覆盖、无按字段随意设宽；页面实测 select 下拉、laydate、问号图标无偏移遮挡，长短标签输入框左边界对齐
 
 - [ ] 表单名称是否全部不超过 5 个汉字（U58，硬上限、无例外）：逐视图剔除 `<i>` 图标后提取 `layui-form-label` 文案核字数（设置页标签由配置/manifest 动态渲染时核设置项名称），超 5 汉字即记录问题，不得以「已加 nowrap」放行
 
